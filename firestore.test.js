@@ -344,3 +344,187 @@ test("Watch progress subcollection is strictly isolated per user", async () => {
     })
   );
 });
+
+test("Personal member block list is private and blocks 1-to-1 messaging both ways", async () => {
+  const aliceDb = aliceContext().firestore();
+  const bobDb = bobContext().firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789", {
+    email: "charlie@example.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+  const chatId = `${ALICE_UID}_${BOB_UID}`; // sorted: alice_123 < bob_456
+
+  // Non-existent chat probe allowed for participant, denied for outsider
+  await assertSucceeds(aliceDb.collection("directChats").doc(chatId).get());
+  await assertFails(charlieDb.collection("directChats").doc(chatId).get());
+
+  // Happy path: Alice creates chat doc & sends message to Bob
+  await assertSucceeds(
+    aliceDb.collection("directChats").doc(chatId).set({
+      participants: [ALICE_UID, BOB_UID],
+      lastMessage: "Hey Bob!",
+      lastSenderId: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("directChats").doc(chatId).collection("messages").doc("msg_1").set({
+      chatId,
+      participants: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      senderAvatar: "",
+      receiverId: BOB_UID,
+      text: "Hey Bob!",
+      createdAt: now,
+    })
+  );
+
+  // Query parity: participants query works for Alice and Bob, rejected for Charlie
+  await assertSucceeds(
+    aliceDb.collection("directChats").where("participants", "array-contains", ALICE_UID).get()
+  );
+  await assertSucceeds(
+    bobDb.collection("directChats").doc(chatId).collection("messages")
+      .where("participants", "array-contains", BOB_UID).get()
+  );
+  await assertFails(
+    charlieDb.collection("directChats").doc(chatId).get()
+  );
+  await assertFails(
+    charlieDb.collection("directChats").doc(chatId).collection("messages").doc("msg_1").get()
+  );
+  await assertFails(
+    charlieDb.collection("directChats").doc(chatId).collection("messages").get()
+  );
+  await assertFails(
+    charlieDb.collection("directChats").doc(chatId).collection("messages")
+      .where("participants", "array-contains", ALICE_UID).get()
+  );
+
+  // Bob blocks Alice
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("blockedUsers").doc(ALICE_UID).set({
+      blockedUid: ALICE_UID,
+      blockedName: "Alice",
+      blockedUsername: "alice99",
+      blockedAvatar: "",
+      createdAt: now,
+    })
+  );
+
+  // Alice can check her own block doc under Bob, but cannot list Bob's block list
+  await assertSucceeds(
+    aliceDb.collection("users").doc(BOB_UID).collection("blockedUsers").doc(ALICE_UID).get()
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(BOB_UID).collection("blockedUsers").get()
+  );
+  await assertFails(
+    charlieDb.collection("users").doc(BOB_UID).collection("blockedUsers").doc(ALICE_UID).get()
+  );
+
+  // Now Alice is DENIED from messaging Bob or updating the chat thread
+  await assertFails(
+    aliceDb.collection("directChats").doc(chatId).collection("messages").doc("msg_2").set({
+      chatId,
+      participants: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      receiverId: BOB_UID,
+      text: "Blocked message",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("directChats").doc(chatId).update({
+      lastMessage: "Blocked update",
+      lastSenderId: ALICE_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob unblocks Alice -> messaging resumes
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("blockedUsers").doc(ALICE_UID).delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("directChats").doc(chatId).collection("messages").doc("msg_3").set({
+      chatId,
+      participants: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      receiverId: BOB_UID,
+      text: "Unblocked now!",
+      createdAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Community group allows all members to chat; only verified Leader moderates", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = aliceContext().firestore();
+  const bobDb = bobContext().firestore();
+  const spoofDb = spoofedAdminContext().firestore();
+  const now = new Date(Date.now() - 2000);
+
+  const groupPayload = {
+    name: "FLIXORA Official Group",
+    description: "Hang out with fellow cinema and anime lovers.",
+    announcement: "Welcome to FLIXORA Community!",
+    leaderEmail: ADMIN_EMAIL,
+    leaderUid: ADMIN_UID,
+    updatedAt: now,
+  };
+
+  // Normal user and spoofed admin cannot edit group metadata
+  await assertFails(aliceDb.collection("communityGroup").doc("main").set(groupPayload));
+  await assertFails(spoofDb.collection("communityGroup").doc("main").set(groupPayload));
+  await assertSucceeds(adminDb.collection("communityGroup").doc("main").set(groupPayload));
+  await assertSucceeds(aliceDb.collection("communityGroup").doc("main").get());
+
+  // Regular member can post with role='user', CANNOT spoof role='admin'
+  await assertFails(
+    aliceDb.collection("communityGroup").doc("main").collection("messages").doc("gmsg_spoof").set({
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      senderUsername: "alice99",
+      senderRole: "admin",
+      text: "I am the leader!",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("communityGroup").doc("main").collection("messages").doc("gmsg_1").set({
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      senderUsername: "alice99",
+      senderAvatar: "",
+      senderRole: "user",
+      text: "Hello FLIXORA family!",
+      createdAt: now,
+    })
+  );
+
+  // Leader can post with role='admin'
+  await assertSucceeds(
+    adminDb.collection("communityGroup").doc("main").collection("messages").doc("gmsg_leader").set({
+      senderId: ADMIN_UID,
+      senderName: "Ansh",
+      senderUsername: "ansh",
+      senderRole: "admin",
+      text: "Welcome everyone!",
+      createdAt: now,
+    })
+  );
+
+  // Bob CANNOT delete Alice's message; Leader CAN delete Alice's message
+  await assertFails(
+    bobDb.collection("communityGroup").doc("main").collection("messages").doc("gmsg_1").delete()
+  );
+  await assertSucceeds(
+    adminDb.collection("communityGroup").doc("main").collection("messages").doc("gmsg_1").delete()
+  );
+});

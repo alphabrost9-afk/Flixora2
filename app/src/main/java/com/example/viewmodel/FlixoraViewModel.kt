@@ -4,9 +4,14 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ADMIN_EMAIL
+import com.example.data.BlockedUser
+import com.example.data.CommunityGroup
+import com.example.data.DirectChat
+import com.example.data.DirectMessage
 import com.example.data.DownloadStatus
 import com.example.data.Episode
 import com.example.data.FlixoraRepository
+import com.example.data.GroupMessage
 import com.example.data.MediaContent
 import com.example.data.Season
 import com.example.data.SocialSettings
@@ -124,6 +129,44 @@ class FlixoraViewModel(
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val blockedUsersState: StateFlow<List<BlockedUser>> = repository.observeBlockedUsers(currentUserId)
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val directChatsState: StateFlow<List<DirectChat>> = repository.observeDirectChats(currentUserId)
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val communityGroupState: StateFlow<CommunityGroup> = repository.observeCommunityGroup()
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(CommunityGroup())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CommunityGroup())
+
+    val groupMessagesState: StateFlow<UiState<List<GroupMessage>>> = repository.observeGroupMessages()
+        .map<List<GroupMessage>, UiState<List<GroupMessage>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(friendlyError(root)))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    fun observeDirectMessages(otherUid: String) = repository.observeDirectMessages(currentUserId, otherUid)
+        .map<List<DirectMessage>, UiState<List<DirectMessage>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractFirestoreRootError(error) ?: throw error
+            emit(UiState.Error(friendlyError(root)))
+        }
+
+    fun observeIsBlockedBy(otherUid: String) = repository.observeIsBlockedByMember(otherUid, currentUserId)
 
     // --- Helper for User Messages ---
     private fun friendlyError(error: Throwable): String {
@@ -432,6 +475,84 @@ class FlixoraViewModel(
             _isBusy.value = false
             res.onSuccess { emitMessage("Official social links updated.") }
                 .onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    // --- Personal Member Blocking ---
+    fun blockMember(target: UserProfile) {
+        viewModelScope.launch {
+            val res = repository.blockMember(target)
+            res.onSuccess { emitMessage("Blocked @${target.username}. They can no longer message you.") }
+                .onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    fun unblockMember(targetUid: String, username: String = "member") {
+        viewModelScope.launch {
+            val res = repository.unblockMember(targetUid)
+            res.onSuccess { emitMessage("Unblocked @$username.") }
+                .onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    // --- 1-to-1 Direct Chat ---
+    fun sendDirectMessage(
+        myProfile: UserProfile,
+        otherUid: String,
+        text: String,
+        onSent: () -> Unit = {}
+    ) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            val res = repository.sendDirectMessage(myProfile, otherUid, text)
+            res.onSuccess { onSent() }
+                .onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    fun deleteDirectMessage(otherUid: String, messageId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteDirectMessage(otherUid, messageId)
+            res.onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    // --- Shared Community Group Chat ---
+    fun sendGroupMessage(myProfile: UserProfile, text: String, onSent: () -> Unit = {}) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            val res = repository.sendGroupMessage(myProfile, text)
+            res.onSuccess { onSent() }
+                .onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    fun deleteGroupMessage(messageId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteGroupMessage(messageId)
+            res.onSuccess { emitMessage("Message deleted.") }
+                .onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    fun updateCommunityGroup(
+        name: String,
+        description: String,
+        announcement: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (!isAdmin) {
+            emitMessage("Only the Group Leader can update group settings.")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.updateCommunityGroup(name, description, announcement)
+            _isBusy.value = false
+            res.onSuccess {
+                emitMessage("Group settings updated.")
+                onSuccess()
+            }.onFailure { emitMessage(friendlyError(it)) }
         }
     }
 

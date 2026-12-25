@@ -81,8 +81,11 @@ import com.example.data.signOutFlixora
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.BlockedScreen
 import com.example.ui.screens.CategoryScreen
+import com.example.ui.screens.CommunityScreen
+import com.example.ui.screens.CommunityTab
 import com.example.ui.screens.ContentDetailScreen
 import com.example.ui.screens.CreateProfileScreen
+import com.example.ui.screens.DirectChatScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.ProfileScreen
@@ -203,6 +206,9 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
     var selectedCategoryOverlay by remember { mutableStateOf<String?>(null) }
     var selectedContentId by remember { mutableStateOf<String?>(null) }
     var viewedMemberProfile by remember { mutableStateOf<UserProfile?>(null) }
+    var showCommunityScreen by remember { mutableStateOf(false) }
+    var communityInitialTab by remember { mutableStateOf(CommunityTab.MEMBERS) }
+    var activeChatMember by remember { mutableStateOf<UserProfile?>(null) }
     var showAdminPanel by remember { mutableStateOf(false) }
     var adminManageTarget by remember { mutableStateOf<MediaContent?>(null) }
 
@@ -267,6 +273,38 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                             onBackClick = { showAdminPanel = false; adminManageTarget = null }
                         )
                     }
+                    // Active 1-to-1 Direct Chat Overlay
+                    activeChatMember != null -> {
+                        BackHandler { activeChatMember = null }
+                        DirectChatScreen(
+                            myProfile = myProfile,
+                            otherMember = activeChatMember!!,
+                            viewModel = viewModel,
+                            onOpenProfile = { member ->
+                                activeChatMember = null
+                                viewedMemberProfile = member
+                            },
+                            onBackClick = { activeChatMember = null }
+                        )
+                    }
+                    // Community Hub (Member Search, Group Chat, Direct Chats)
+                    showCommunityScreen -> {
+                        BackHandler { showCommunityScreen = false }
+                        CommunityScreen(
+                            myProfile = myProfile,
+                            allMembers = allMembers,
+                            viewModel = viewModel,
+                            initialTab = communityInitialTab,
+                            onOpenMemberProfile = { member ->
+                                viewedMemberProfile = member
+                                showCommunityScreen = false
+                            },
+                            onOpenDirectChat = { member ->
+                                activeChatMember = member
+                            },
+                            onBackClick = { showCommunityScreen = false }
+                        )
+                    }
                     // Viewing another member's profile
                     viewedMemberProfile != null -> {
                         BackHandler { viewedMemberProfile = null }
@@ -277,6 +315,14 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                             allMembers = allMembers,
                             viewModel = viewModel,
                             onOpenMemberProfile = { viewedMemberProfile = it },
+                            onOpenCommunity = {
+                                viewedMemberProfile = null
+                                communityInitialTab = CommunityTab.MEMBERS
+                                showCommunityScreen = true
+                            },
+                            onMessageMember = { member ->
+                                activeChatMember = member
+                            },
                             onOpenAdminPanel = { viewedMemberProfile = null; showAdminPanel = true },
                             onSignOut = performSignOut,
                             showBackButton = true,
@@ -334,6 +380,10 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                                         userProfile = myProfile,
                                         isAdmin = viewModel.isAdmin,
                                         onSearchClick = { currentTab = FlixoraTab.SEARCH },
+                                        onCommunityClick = {
+                                            communityInitialTab = CommunityTab.GROUP
+                                            showCommunityScreen = true
+                                        },
                                         onProfileClick = { currentTab = FlixoraTab.PROFILE },
                                         onAdminClick = { adminManageTarget = null; showAdminPanel = true },
                                         onContentClick = { selectedContentId = it },
@@ -365,6 +415,13 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                                         allMembers = allMembers,
                                         viewModel = viewModel,
                                         onOpenMemberProfile = { viewedMemberProfile = it },
+                                        onOpenCommunity = {
+                                            communityInitialTab = CommunityTab.MEMBERS
+                                            showCommunityScreen = true
+                                        },
+                                        onMessageMember = { member ->
+                                            activeChatMember = member
+                                        },
                                         onOpenAdminPanel = { adminManageTarget = null; showAdminPanel = true },
                                         onSignOut = performSignOut
                                     )

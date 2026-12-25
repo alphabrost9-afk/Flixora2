@@ -711,4 +711,286 @@ class FlixoraRepository(
             Result.failure(e)
         }
     }
+
+    // --- Personal Member-to-Member Blocking ---
+    fun observeBlockedUsers(uid: String): Flow<List<BlockedUser>> =
+        db.collection("users").document(uid).collection("blockedUsers")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(BlockedUser::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                logStreamErrorIfActive(uid, error, OperationType.LIST, "users/$uid/blockedUsers")
+                throw error
+            }
+
+    fun observeIsBlockedByMember(otherUid: String, myUid: String): Flow<Boolean> =
+        db.collection("users").document(otherUid).collection("blockedUsers").document(myUid)
+            .snapshots()
+            .map { snap -> snap.exists() }
+            .catch { error ->
+                logStreamErrorIfActive(myUid, error, OperationType.GET, "users/$otherUid/blockedUsers/$myUid")
+                emit(false)
+            }
+
+    suspend fun blockMember(target: UserProfile): Result<Unit> {
+        val myUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in."))
+        val targetUid = target.uid.ifBlank { target.docId }
+        if (targetUid.isBlank() || targetUid == myUid) {
+            return Result.failure(IllegalArgumentException("Cannot block this member."))
+        }
+        return try {
+            db.collection("users").document(myUid).collection("blockedUsers").document(targetUid)
+                .set(
+                    mapOf(
+                        "blockedUid" to targetUid,
+                        "blockedName" to target.fullName.ifBlank { "Member" }.take(80),
+                        "blockedUsername" to target.username.ifBlank { "member" }.take(40),
+                        "blockedAvatar" to target.profilePic,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "users/$myUid/blockedUsers/$targetUid")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unblockMember(targetUid: String): Result<Unit> {
+        val myUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in."))
+        return try {
+            db.collection("users").document(myUid).collection("blockedUsers").document(targetUid)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$myUid/blockedUsers/$targetUid")
+            Result.failure(e)
+        }
+    }
+
+    // --- 1-to-1 Direct Chats ---
+    fun observeDirectChats(uid: String): Flow<List<DirectChat>> =
+        db.collection("directChats")
+            .whereArrayContains("participants", uid)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(DirectChat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+            }
+            .catch { error ->
+                logStreamErrorIfActive(uid, error, OperationType.LIST, "directChats")
+                throw error
+            }
+
+    fun observeDirectMessages(myUid: String, otherUid: String): Flow<List<DirectMessage>> {
+        val chatId = buildDirectChatId(myUid, otherUid)
+        return db.collection("directChats").document(chatId).collection("messages")
+            .whereArrayContains("participants", myUid)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(DirectMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+            }
+            .catch { error ->
+                logStreamErrorIfActive(myUid, error, OperationType.LIST, "directChats/$chatId/messages")
+                throw error
+            }
+    }
+
+    suspend fun sendDirectMessage(
+        myProfile: UserProfile,
+        otherUid: String,
+        text: String
+    ): Result<Unit> {
+        val myUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in."))
+        val cleanText = text.trim()
+        if (cleanText.isEmpty() || cleanText.length > 1000) {
+            return Result.failure(IllegalArgumentException("Message must be 1–1000 characters."))
+        }
+        if (otherUid.isBlank() || otherUid == myUid) {
+            return Result.failure(IllegalArgumentException("Invalid recipient."))
+        }
+        val chatId = buildDirectChatId(myUid, otherUid)
+        val participants = sortedParticipantPair(myUid, otherUid)
+        return try {
+            val chatRef = db.collection("directChats").document(chatId)
+            val existingChat = chatRef.get().await()
+            val msgRef = chatRef.collection("messages").document()
+            val batch = db.batch()
+            if (!existingChat.exists()) {
+                batch.set(
+                    chatRef,
+                    mapOf(
+                        "participants" to participants,
+                        "lastMessage" to cleanText,
+                        "lastSenderId" to myUid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.update(
+                    chatRef,
+                    mapOf(
+                        "lastMessage" to cleanText,
+                        "lastSenderId" to myUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.set(
+                msgRef,
+                mapOf(
+                    "chatId" to chatId,
+                    "participants" to participants,
+                    "senderId" to myUid,
+                    "senderName" to myProfile.fullName.ifBlank { "Member" }.take(80),
+                    "senderAvatar" to myProfile.profilePic,
+                    "receiverId" to otherUid,
+                    "text" to cleanText,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "directChats/$chatId/messages")
+            val msg = if (e.message?.contains("PERMISSION_DENIED", true) == true) {
+                "Message could not be sent because one of you has blocked the other."
+            } else e.localizedMessage ?: "Failed to send message."
+            Result.failure(Exception(msg, e))
+        }
+    }
+
+    suspend fun deleteDirectMessage(otherUid: String, messageId: String): Result<Unit> {
+        val myUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in."))
+        val chatId = buildDirectChatId(myUid, otherUid)
+        return try {
+            db.collection("directChats").document(chatId).collection("messages").document(messageId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "directChats/$chatId/messages/$messageId")
+            Result.failure(e)
+        }
+    }
+
+    // --- Shared Community Group Chat (All members included; Leader = hbpoint9@gmail.com) ---
+    fun observeCommunityGroup(): Flow<CommunityGroup> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("communityGroup").document("main")
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(CommunityGroup::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?: CommunityGroup()
+                    } else CommunityGroup()
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(uid, error, OperationType.GET, "communityGroup/main")
+                    throw error
+                }
+        )
+    }
+
+    suspend fun updateCommunityGroup(
+        name: String,
+        description: String,
+        announcement: String
+    ): Result<Unit> {
+        val cleanName = name.trim().ifBlank { "FLIXORA Community" }.take(80)
+        val cleanDesc = description.trim().take(500)
+        val cleanAnnouncement = announcement.trim().take(500)
+        return try {
+            val uid = requireUserId()
+            check(isCurrentUserAdmin()) { "Only the Group Leader can update group settings." }
+            db.collection("communityGroup").document("main")
+                .set(
+                    mapOf(
+                        "name" to cleanName,
+                        "description" to cleanDesc,
+                        "announcement" to cleanAnnouncement,
+                        "leaderEmail" to ADMIN_EMAIL,
+                        "leaderUid" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "communityGroup/main")
+            Result.failure(e)
+        }
+    }
+
+    fun observeGroupMessages(): Flow<List<GroupMessage>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("communityGroup").document("main").collection("messages")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(GroupMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(uid, error, OperationType.LIST, "communityGroup/main/messages")
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendGroupMessage(myProfile: UserProfile, text: String): Result<Unit> {
+        val myUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in."))
+        val cleanText = text.trim()
+        if (cleanText.isEmpty() || cleanText.length > 1000) {
+            return Result.failure(IllegalArgumentException("Message must be 1–1000 characters."))
+        }
+        val senderRole = if (isCurrentUserAdmin()) "admin" else "user"
+        return try {
+            db.collection("communityGroup").document("main").collection("messages").document()
+                .set(
+                    mapOf(
+                        "senderId" to myUid,
+                        "senderName" to myProfile.fullName.ifBlank { "Member" }.take(80),
+                        "senderUsername" to myProfile.username.take(40),
+                        "senderAvatar" to myProfile.profilePic,
+                        "senderRole" to senderRole,
+                        "text" to cleanText,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "communityGroup/main/messages")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteGroupMessage(messageId: String): Result<Unit> {
+        return try {
+            requireUserId()
+            db.collection("communityGroup").document("main").collection("messages").document(messageId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "communityGroup/main/messages/$messageId")
+            Result.failure(e)
+        }
+    }
 }

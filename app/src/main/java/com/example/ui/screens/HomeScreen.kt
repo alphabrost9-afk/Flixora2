@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -77,6 +78,7 @@ fun HomeScreen(
     userProfile: UserProfile?,
     isAdmin: Boolean,
     onSearchClick: () -> Unit,
+    onCommunityClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onAdminClick: () -> Unit,
     onContentClick: (String) -> Unit,
@@ -113,6 +115,17 @@ fun HomeScreen(
                             modifier = Modifier.size(24.dp)
                         )
                     }
+                }
+                IconButton(
+                    onClick = onCommunityClick,
+                    modifier = Modifier.testTag("home_community_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Forum,
+                        contentDescription = "Community and chats",
+                        tint = FlixoraCyanLight,
+                        modifier = Modifier.size(23.dp)
+                    )
                 }
                 IconButton(
                     onClick = onSearchClick,

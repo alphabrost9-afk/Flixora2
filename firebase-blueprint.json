@@ -119,12 +119,87 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
       },
       "required": ["userId", "title", "posterUrl", "type", "positionMs", "durationMs", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Personal member-to-member block entry stored under users/{uid}/blockedUsers/{blockedUid}.",
+      "type": "object",
+      "properties": {
+        "blockedUid": { "type": "string", "description": "Blocked member Firebase Auth UID matching doc ID." },
+        "blockedName": { "type": "string", "description": "Display name snapshot." },
+        "blockedUsername": { "type": "string", "description": "Username snapshot." },
+        "blockedAvatar": { "type": "string", "description": "Avatar URL or data URI snapshot (optional)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["blockedUid", "blockedName", "blockedUsername", "createdAt"]
+    },
+    "DirectChat": {
+      "title": "DirectChat",
+      "description": "1-to-1 chat thread metadata keyed by deterministic sorted uidA_uidB.",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array", "items": { "type": "string" }, "description": "Sorted array of exactly 2 participant UIDs." },
+        "lastMessage": { "type": "string", "description": "Preview of the latest message." },
+        "lastSenderId": { "type": "string", "description": "UID of the last message sender." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["participants", "lastMessage", "lastSenderId", "createdAt", "updatedAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Immutable 1-to-1 message inside directChats/{chatId}/messages/{messageId}.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "description": "Parent chat document ID." },
+        "participants": { "type": "array", "items": { "type": "string" }, "description": "Denormalized sorted pair of participant UIDs." },
+        "senderId": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "senderName": { "type": "string", "description": "Sender display name." },
+        "senderAvatar": { "type": "string", "description": "Sender avatar URL or data URI (optional)." },
+        "receiverId": { "type": "string", "description": "Receiver Firebase Auth UID." },
+        "text": { "type": "string", "description": "Message text (1-1000 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["chatId", "participants", "senderId", "senderName", "receiverId", "text", "createdAt"]
+    },
+    "CommunityGroup": {
+      "title": "CommunityGroup",
+      "description": "Single shared FLIXORA community group metadata led exclusively by Admin (hbpoint9@gmail.com).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Group name." },
+        "description": { "type": "string", "description": "Group description." },
+        "announcement": { "type": "string", "description": "Pinned announcement from the Group Leader." },
+        "leaderEmail": { "type": "string", "description": "Leader email (hbpoint9@gmail.com)." },
+        "leaderUid": { "type": "string", "description": "Leader Firebase Auth UID." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["name", "description", "announcement", "leaderEmail", "updatedAt"]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Immutable message in the shared FLIXORA community group chat.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "senderName": { "type": "string", "description": "Sender display name." },
+        "senderUsername": { "type": "string", "description": "Sender username." },
+        "senderAvatar": { "type": "string", "description": "Sender avatar URL or data URI (optional)." },
+        "senderRole": { "type": "string", "enum": ["user", "admin"], "description": "Role badge ('admin' enforced only for verified Leader)." },
+        "text": { "type": "string", "description": "Message text (1-1000 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["senderId", "senderName", "senderUsername", "senderRole", "text", "createdAt"]
     }
   },
   "firestore": {
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Public member profiles with blocked/role controls enforced by Admin."
+    },
+    "/users/{uid}/blockedUsers/{blockedUid}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Personal member-to-member block list owned by {uid}."
     },
     "/usernames/{usernameLower}": {
       "schema": { "$ref": "#/entities/UsernameClaim" },
@@ -149,6 +224,22 @@
     "/users/{userId}/watchProgress/{contentId}": {
       "schema": { "$ref": "#/entities/WatchProgress" },
       "description": "Private Continue Watching history per user."
+    },
+    "/directChats/{chatId}": {
+      "schema": { "$ref": "#/entities/DirectChat" },
+      "description": "1-to-1 chat threads between two unblocked members."
+    },
+    "/directChats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Messages inside a 1-to-1 chat thread."
+    },
+    "/communityGroup/main": {
+      "schema": { "$ref": "#/entities/CommunityGroup" },
+      "description": "Shared community group metadata led by hbpoint9@gmail.com."
+    },
+    "/communityGroup/main/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GroupMessage" },
+      "description": "Shared community group chat messages."
     }
   }
 }

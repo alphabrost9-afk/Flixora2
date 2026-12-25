@@ -26,18 +26,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -100,6 +105,8 @@ fun ProfileScreen(
     allMembers: List<UserProfile>,
     viewModel: FlixoraViewModel,
     onOpenMemberProfile: (UserProfile) -> Unit,
+    onOpenCommunity: () -> Unit = {},
+    onMessageMember: (UserProfile) -> Unit = {},
     onOpenAdminPanel: () -> Unit,
     onSignOut: () -> Unit,
     showBackButton: Boolean = false,
@@ -108,7 +115,12 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     var showEditSheet by remember { mutableStateOf(false) }
-    var showMembersSheet by remember { mutableStateOf(false) }
+    var showBlockDialog by remember { mutableStateOf(false) }
+    val blockedUsers by viewModel.blockedUsersState.collectAsStateWithLifecycle()
+    val targetUid = profile.uid.ifBlank { profile.docId }
+    val isMemberBlocked = remember(blockedUsers, targetUid) {
+        blockedUsers.any { it.blockedUid == targetUid }
+    }
 
     val igUrl = if (profile.instagramLink.isNotBlank()) profile.instagramLink else socialSettings.instagramLink
     val tgUrl = if (profile.telegramLink.isNotBlank()) profile.telegramLink else socialSettings.telegramLink
@@ -194,7 +206,7 @@ fun ProfileScreen(
                     modifier = Modifier.border(1.dp, FlixoraCyan, RoundedCornerShape(999.dp))
                 ) {
                     Text(
-                        text = "ADMINISTRATOR",
+                        text = "ADMIN • GROUP LEADER",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = FlixoraCyanLight,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
@@ -225,6 +237,49 @@ fun ProfileScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+
+        // Message & Block controls when viewing another member's profile
+        if (!isOwnProfile) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FlixoraGradientButton(
+                    text = "Message",
+                    icon = Icons.AutoMirrored.Rounded.Chat,
+                    onClick = { onMessageMember(profile) },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    testTag = "profile_message_member_button"
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (isMemberBlocked) {
+                            viewModel.unblockMember(targetUid, profile.username)
+                        } else {
+                            showBlockDialog = true
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("profile_block_member_button")
+                ) {
+                    Icon(
+                        imageVector = if (isMemberBlocked) Icons.Rounded.CheckCircle else Icons.Rounded.Block,
+                        contentDescription = null,
+                        tint = if (isMemberBlocked) FlixoraSuccess else FlixoraError,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isMemberBlocked) "Unblock" else "Block",
+                        color = if (isMemberBlocked) FlixoraSuccess else FlixoraError,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         // Official / Member Social Follow Buttons
         Column(
@@ -307,7 +362,7 @@ fun ProfileScreen(
                     }
                 }
 
-                // Browse Members Directory
+                // Community Hub: Member Search, Group Chat & 1-to-1 Messaging
                 Surface(
                     color = FlixoraSurface,
                     shape = RoundedCornerShape(16.dp),
@@ -315,17 +370,18 @@ fun ProfileScreen(
                         .fillMaxWidth()
                         .border(1.dp, FlixoraBorder, RoundedCornerShape(16.dp))
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { showMembersSheet = true }
+                        .clickable(onClick = onOpenCommunity)
+                        .testTag("profile_community_button")
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Rounded.Groups, null, tint = FlixoraPurpleLight, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Rounded.Forum, null, tint = FlixoraCyanLight, modifier = Modifier.size(24.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Community Members", style = MaterialTheme.typography.titleMedium, color = FlixoraTextPrimary)
-                            Text("${allMembers.size} registered members", style = MaterialTheme.typography.bodySmall, color = FlixoraTextSecondary)
+                            Text("Community & Group Chat", style = MaterialTheme.typography.titleMedium, color = FlixoraTextPrimary)
+                            Text("Search ${allMembers.size} members • Group & 1-to-1 chats", style = MaterialTheme.typography.bodySmall, color = FlixoraTextSecondary)
                         }
                     }
                 }
@@ -354,47 +410,31 @@ fun ProfileScreen(
         )
     }
 
-    if (showMembersSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showMembersSheet = false },
+    if (showBlockDialog && !isOwnProfile) {
+        AlertDialog(
+            onDismissRequest = { showBlockDialog = false },
             containerColor = FlixoraSurface,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            title = { Text("Block @${profile.username}?", color = FlixoraTextPrimary) },
+            text = {
                 Text(
-                    text = "FLIXORA Members",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = FlixoraTextPrimary,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                    "They won't be able to message you privately, and their group messages will be hidden for you.",
+                    color = FlixoraTextSecondary
                 )
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(allMembers, key = { it.uid.ifBlank { it.docId } }) { member ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(FlixoraSurfaceElevated)
-                                .clickable {
-                                    showMembersSheet = false
-                                    onOpenMemberProfile(member)
-                                }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            FlixoraAvatar(member.profilePic, member.fullName, size = 44.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(member.fullName, style = MaterialTheme.typography.titleSmall, color = FlixoraTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("@${member.username}", style = MaterialTheme.typography.bodySmall, color = FlixoraCyanLight)
-                            }
-                        }
-                    }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.blockMember(profile)
+                    showBlockDialog = false
+                }) {
+                    Text("Block", color = FlixoraError, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBlockDialog = false }) {
+                    Text("Cancel", color = FlixoraTextSecondary)
                 }
             }
-        }
+        )
     }
 }
 

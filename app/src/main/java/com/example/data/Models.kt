@@ -149,3 +149,71 @@ data class DownloadStatus(
     val failed: Boolean = false,
     val message: String = ""
 )
+
+fun buildDirectChatId(uidA: String, uidB: String): String {
+    val pair = listOf(uidA.trim(), uidB.trim()).sorted()
+    return "${pair[0]}_${pair[1]}"
+}
+
+fun sortedParticipantPair(uidA: String, uidB: String): List<String> =
+    listOf(uidA.trim(), uidB.trim()).sorted()
+
+@Keep
+@IgnoreExtraProperties
+data class BlockedUser(
+    @DocumentId val docId: String = "",
+    val blockedUid: String = "",
+    val blockedName: String = "",
+    val blockedUsername: String = "",
+    val blockedAvatar: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class DirectChat(
+    @DocumentId val chatId: String = "",
+    val participants: List<String> = emptyList(),
+    val lastMessage: String = "",
+    val lastSenderId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class DirectMessage(
+    @DocumentId val messageId: String = "",
+    val chatId: String = "",
+    val participants: List<String> = emptyList(),
+    val senderId: String = "",
+    val senderName: String = "",
+    val senderAvatar: String = "",
+    val receiverId: String = "",
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CommunityGroup(
+    val name: String = "FLIXORA Community",
+    val description: String = "Official group for every FLIXORA member. Discuss movies, anime & web series!",
+    val announcement: String = "Welcome to FLIXORA Community! Be respectful and enjoy.",
+    val leaderEmail: String = ADMIN_EMAIL,
+    val leaderUid: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class GroupMessage(
+    @DocumentId val messageId: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val senderUsername: String = "",
+    val senderAvatar: String = "",
+    val senderRole: String = "user",
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)

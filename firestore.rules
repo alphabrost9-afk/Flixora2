@@ -160,6 +160,71 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isPersonallyBlocked(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blockedUsers/$(uidB)) ||
+             exists(/databases/$(database)/documents/users/$(uidB)/blockedUsers/$(uidA));
+    }
+
+    function isValidBlockedUser(data, blockedUid) {
+      return isValidId(data.blockedUid) &&
+             data.blockedUid == blockedUid &&
+             data.blockedName is string && data.blockedName.size() >= 1 && data.blockedName.size() <= 80 &&
+             data.blockedUsername is string && data.blockedUsername.size() >= 1 && data.blockedUsername.size() <= 40 &&
+             (!('blockedAvatar' in data) || isValidAvatar(data.blockedAvatar)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidParticipantPair(participants, chatId) {
+      return participants is list &&
+             participants.size() == 2 &&
+             isValidId(participants[0]) &&
+             isValidId(participants[1]) &&
+             participants[0] < participants[1] &&
+             chatId == participants[0] + '_' + participants[1];
+    }
+
+    function isValidDirectChat(data, chatId) {
+      return isValidParticipantPair(data.participants, chatId) &&
+             data.lastMessage is string && data.lastMessage.size() <= 1000 &&
+             isValidId(data.lastSenderId) &&
+             data.lastSenderId in data.participants &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDirectMessage(data, chatId) {
+      return data.chatId == chatId &&
+             isValidParticipantPair(data.participants, chatId) &&
+             isValidId(data.senderId) &&
+             isValidId(data.receiverId) &&
+             data.senderId != data.receiverId &&
+             data.senderId in data.participants &&
+             data.receiverId in data.participants &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             (!('senderAvatar' in data) || isValidAvatar(data.senderAvatar)) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCommunityGroup(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.announcement is string && data.announcement.size() <= 500 &&
+             data.leaderEmail == 'hbpoint9@gmail.com' &&
+             (!('leaderUid' in data) || (data.leaderUid is string && data.leaderUid.size() <= 128)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGroupMessage(data) {
+      return isValidId(data.senderId) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.senderUsername is string && data.senderUsername.size() <= 40 &&
+             (!('senderAvatar' in data) || isValidAvatar(data.senderAvatar)) &&
+             data.senderRole in ['user', 'admin'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
     // --- Collection: users/{uid} (No PII stored in doc body) ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid);
@@ -219,6 +284,26 @@ service cloud.firestore {
                          isNotBlocked();
 
         allow delete: if isSignedIn() && isValidId(uid) && isValidId(contentId) && request.auth.uid == uid;
+      }
+
+      // Personal member-to-member block list (private list; target can check own block status doc)
+      match /blockedUsers/{blockedUid} {
+        allow get: if isSignedIn() && isValidId(uid) && isValidId(blockedUid) &&
+                      (request.auth.uid == uid || request.auth.uid == blockedUid);
+        allow list: if isSignedIn() && request.auth.uid == uid;
+
+        allow create: if isSignedIn() &&
+                         isValidId(uid) && isValidId(blockedUid) &&
+                         request.auth.uid == uid &&
+                         blockedUid != uid &&
+                         isValidBlockedUser(incoming(), blockedUid) &&
+                         incoming().keys().hasAll(['blockedUid', 'blockedName', 'blockedUsername', 'createdAt']) &&
+                         incoming().keys().hasOnly(['blockedUid', 'blockedName', 'blockedUsername', 'blockedAvatar', 'createdAt']) &&
+                         isNotBlocked();
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(uid) && isValidId(blockedUid) && request.auth.uid == uid;
       }
     }
 
@@ -331,6 +416,96 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['instagramLink', 'telegramLink', 'updatedAt']);
 
       allow delete: if false;
+    }
+
+    // --- Collection: directChats/{chatId} (1-to-1 Member Messaging) ---
+    match /directChats/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) &&
+                    (resource != null
+                      ? request.auth.uid in resource.data.participants
+                      : chatId.matches('.*' + request.auth.uid + '.*'));
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+      allow create: if isSignedIn() &&
+                       isValidId(chatId) &&
+                       isNotBlocked() &&
+                       isValidDirectChat(incoming(), chatId) &&
+                       request.auth.uid in incoming().participants &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       !isPersonallyBlocked(incoming().participants[0], incoming().participants[1]) &&
+                       incoming().keys().hasAll(['participants', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participants', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(chatId) &&
+                       isNotBlocked() &&
+                       isValidDirectChat(incoming(), chatId) &&
+                       request.auth.uid in existing().participants &&
+                       incoming().participants == existing().participants &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       !isPersonallyBlocked(existing().participants[0], existing().participants[1]) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(chatId);
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(chatId) && isValidId(messageId) &&
+                      request.auth.uid in resource.data.participants;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+        allow create: if isSignedIn() &&
+                         isValidId(chatId) && isValidId(messageId) &&
+                         isNotBlocked() &&
+                         isValidDirectMessage(incoming(), chatId) &&
+                         incoming().senderId == request.auth.uid &&
+                         !isPersonallyBlocked(incoming().senderId, incoming().receiverId) &&
+                         incoming().keys().hasAll(['chatId', 'participants', 'senderId', 'senderName', 'receiverId', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['chatId', 'participants', 'senderId', 'senderName', 'senderAvatar', 'receiverId', 'text', 'createdAt']);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(chatId) && isValidId(messageId) &&
+                         (existing().senderId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // --- Shared Community Group (All members included; Leader = hbpoint9@gmail.com) ---
+    match /communityGroup/main {
+      allow get: if isSignedIn();
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isAdmin() &&
+                       isValidCommunityGroup(incoming()) &&
+                       incoming().keys().hasAll(['name', 'description', 'announcement', 'leaderEmail', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'description', 'announcement', 'leaderEmail', 'leaderUid', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isAdmin() &&
+                       isValidCommunityGroup(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'announcement', 'leaderEmail', 'leaderUid', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(messageId);
+        allow list: if isSignedIn();
+
+        allow create: if isSignedIn() &&
+                         isValidId(messageId) &&
+                         isNotBlocked() &&
+                         isValidGroupMessage(incoming()) &&
+                         incoming().senderId == request.auth.uid &&
+                         (incoming().senderRole == 'user' || isAdmin()) &&
+                         incoming().keys().hasAll(['senderId', 'senderName', 'senderUsername', 'senderRole', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderId', 'senderName', 'senderUsername', 'senderAvatar', 'senderRole', 'text', 'createdAt']);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(messageId) &&
+                         (existing().senderId == request.auth.uid || isAdmin());
+      }
     }
   }
 }
