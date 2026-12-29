@@ -51,6 +51,17 @@
         },
         "streamUrl": { "type": "string", "description": "Authorized streaming URL for movies." },
         "downloadUrl": { "type": "string", "description": "Authorized unique download URL for movies." },
+        "downloadLinks": {
+          "type": "object",
+          "description": "Optional quality-to-URL map with keys among 360p, 480p, 720p, 1080p, 4K.",
+          "properties": {
+            "360p": { "type": "string" },
+            "480p": { "type": "string" },
+            "720p": { "type": "string" },
+            "1080p": { "type": "string" },
+            "4K": { "type": "string" }
+          }
+        },
         "featured": { "type": "boolean", "description": "Highlight in hero featured banner." },
         "trending": { "type": "boolean", "description": "Show in Trending Movies rail." },
         "popular": { "type": "boolean", "description": "Show in Popular Content rail." },
@@ -86,6 +97,17 @@
         "episodeDescription": { "type": "string", "description": "Optional episode synopsis." },
         "streamUrl": { "type": "string", "description": "Independent streaming URL for this episode." },
         "downloadUrl": { "type": "string", "description": "Independent download URL for this episode." },
+        "downloadLinks": {
+          "type": "object",
+          "description": "Optional quality-to-URL map with keys among 360p, 480p, 720p, 1080p, 4K.",
+          "properties": {
+            "360p": { "type": "string" },
+            "480p": { "type": "string" },
+            "720p": { "type": "string" },
+            "1080p": { "type": "string" },
+            "4K": { "type": "string" }
+          }
+        },
         "duration": { "type": "string", "description": "Optional episode runtime (e.g. '24m')." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }

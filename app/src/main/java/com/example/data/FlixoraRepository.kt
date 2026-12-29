@@ -315,6 +315,7 @@ class FlixoraRepository(
         category: String,
         streamUrl: String,
         downloadUrl: String,
+        downloadLinks: Map<String, String> = emptyMap(),
         featured: Boolean,
         trending: Boolean,
         popular: Boolean
@@ -326,7 +327,8 @@ class FlixoraRepository(
         val cleanGenre = genre.trim()
         val cleanDuration = duration.trim()
         val cleanStream = streamUrl.trim()
-        val cleanDownload = downloadUrl.trim()
+        val cleanDownloadLinks = sanitizeDownloadLinks(downloadLinks)
+        val cleanDownload = downloadUrl.trim().ifBlank { cleanDownloadLinks.values.lastOrNull().orEmpty() }
 
         if (cleanTitle.isBlank() || cleanTitle.length > 150) {
             return Result.failure(IllegalArgumentException("Title must be 1–150 characters."))
@@ -337,8 +339,10 @@ class FlixoraRepository(
         if (releaseYear !in 1900L..2100L) {
             return Result.failure(IllegalArgumentException("Release year must be between 1900 and 2100."))
         }
+        val allDownloadUrlsValid = cleanDownloadLinks.values.all { isValidHttpUrl(it) }
         if (!isValidHttpUrl(cleanPoster) || !isValidHttpUrl(cleanBanner) ||
-            !isValidHttpUrl(cleanStream) || !isValidHttpUrl(cleanDownload)
+            !isValidHttpUrl(cleanStream) || !isValidHttpUrl(cleanDownload) ||
+            !allDownloadUrlsValid
         ) {
             return Result.failure(IllegalArgumentException("All URLs must start with https:// or http:// (or be empty)."))
         }
@@ -364,6 +368,7 @@ class FlixoraRepository(
                     "category" to if (category in ContentCategories.ALL) category else ContentCategories.OTHER_CONTENT,
                     "streamUrl" to cleanStream,
                     "downloadUrl" to cleanDownload,
+                    "downloadLinks" to cleanDownloadLinks,
                     "featured" to featured,
                     "trending" to trending,
                     "popular" to popular,
@@ -385,6 +390,7 @@ class FlixoraRepository(
                     "category" to if (category in ContentCategories.ALL) category else ContentCategories.OTHER_CONTENT,
                     "streamUrl" to cleanStream,
                     "downloadUrl" to cleanDownload,
+                    "downloadLinks" to cleanDownloadLinks,
                     "featured" to featured,
                     "trending" to trending,
                     "popular" to popular,
@@ -510,11 +516,13 @@ class FlixoraRepository(
         episodeDescription: String,
         streamUrl: String,
         downloadUrl: String,
+        downloadLinks: Map<String, String> = emptyMap(),
         duration: String
     ): Result<String> {
         val cleanTitle = episodeTitle.trim()
         val cleanStream = streamUrl.trim()
-        val cleanDownload = downloadUrl.trim()
+        val cleanDownloadLinks = sanitizeDownloadLinks(downloadLinks)
+        val cleanDownload = downloadUrl.trim().ifBlank { cleanDownloadLinks.values.lastOrNull().orEmpty() }
         val cleanPoster = episodePoster.trim()
         val cleanDesc = episodeDescription.trim()
         val cleanDuration = duration.trim()
@@ -528,7 +536,10 @@ class FlixoraRepository(
         if (episodeNumber !in 1L..5000L) {
             return Result.failure(IllegalArgumentException("Episode number must be 1–5000."))
         }
-        if (!isValidHttpUrl(cleanStream) || !isValidHttpUrl(cleanDownload) || !isValidHttpUrl(cleanPoster)) {
+        val allDownloadUrlsValid = cleanDownloadLinks.values.all { isValidHttpUrl(it) }
+        if (!isValidHttpUrl(cleanStream) || !isValidHttpUrl(cleanDownload) ||
+            !isValidHttpUrl(cleanPoster) || !allDownloadUrlsValid
+        ) {
             return Result.failure(IllegalArgumentException("URLs must start with https:// or http:// (or be empty)."))
         }
 
@@ -574,6 +585,7 @@ class FlixoraRepository(
                         "episodeDescription" to cleanDesc.take(2000),
                         "streamUrl" to cleanStream,
                         "downloadUrl" to cleanDownload,
+                        "downloadLinks" to cleanDownloadLinks,
                         "duration" to cleanDuration.take(50),
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -590,6 +602,7 @@ class FlixoraRepository(
                         "episodeDescription" to cleanDesc.take(2000),
                         "streamUrl" to cleanStream,
                         "downloadUrl" to cleanDownload,
+                        "downloadLinks" to cleanDownloadLinks,
                         "duration" to cleanDuration.take(50),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )

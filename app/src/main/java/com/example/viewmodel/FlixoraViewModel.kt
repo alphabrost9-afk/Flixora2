@@ -45,6 +45,7 @@ data class ActivePlayback(
     val type: String,
     val streamUrl: String,
     val downloadUrl: String,
+    val downloadLinks: Map<String, String> = emptyMap(),
     val episodeId: String = "",
     val episodeLabel: String = "",
     val startPositionMs: Long = 0L
@@ -346,6 +347,7 @@ class FlixoraViewModel(
         category: String,
         streamUrl: String,
         downloadUrl: String,
+        downloadLinks: Map<String, String> = emptyMap(),
         featured: Boolean,
         trending: Boolean,
         popular: Boolean,
@@ -360,7 +362,7 @@ class FlixoraViewModel(
             val res = repository.saveContent(
                 existingId, title, type, posterUrl, bannerUrl, description,
                 releaseYear, genre, duration, category, streamUrl, downloadUrl,
-                featured, trending, popular
+                downloadLinks, featured, trending, popular
             )
             _isBusy.value = false
             res.onSuccess { id ->
@@ -428,6 +430,7 @@ class FlixoraViewModel(
         episodeDescription: String,
         streamUrl: String,
         downloadUrl: String,
+        downloadLinks: Map<String, String> = emptyMap(),
         duration: String,
         onSuccess: () -> Unit = {}
     ) {
@@ -439,7 +442,8 @@ class FlixoraViewModel(
             _isBusy.value = true
             val res = repository.saveEpisode(
                 existingId, contentId, seasonId, seasonNumber, episodeNumber,
-                episodeTitle, episodePoster, episodeDescription, streamUrl, downloadUrl, duration
+                episodeTitle, episodePoster, episodeDescription, streamUrl, downloadUrl,
+                downloadLinks, duration
             )
             _isBusy.value = false
             res.onSuccess {

@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -34,15 +36,18 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,11 +63,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ContentTypes
+import com.example.data.DownloadQualities
+import com.example.data.DownloadQualityOption
 import com.example.data.DownloadStatus
 import com.example.data.Episode
 import com.example.data.MediaContent
 import com.example.data.Season
-import com.example.data.openExternalUrl
+import com.example.data.resolveDownloadOptions
 import com.example.ui.components.EmptyCatalogView
 import com.example.ui.components.FlixoraGradientButton
 import com.example.ui.components.SafePosterImage
@@ -123,6 +130,24 @@ fun ContentDetailScreen(
     val seasonEpisodes = remember(episodes, content.contentId, selectedSeasonNumber) {
         episodes.filter { it.contentId == content.contentId && it.seasonNumber == selectedSeasonNumber }
             .sortedBy { it.episodeNumber }
+    }
+    var pendingDownloadTarget by remember { mutableStateOf<DownloadPickerTarget?>(null) }
+
+    pendingDownloadTarget?.let { target ->
+        SelectDownloadQualityDialog(
+            title = target.displayTitle,
+            options = target.options,
+            onSelect = { option ->
+                pendingDownloadTarget = null
+                viewModel.startDownload(
+                    context = context,
+                    itemKey = target.itemKey,
+                    url = option.url,
+                    title = "${target.fileTitle}_${option.quality}"
+                )
+            },
+            onDismiss = { pendingDownloadTarget = null }
+        )
     }
 
     LazyColumn(
@@ -253,6 +278,9 @@ fun ContentDetailScreen(
             item {
                 val movieDownloadKey = "movie_${content.contentId}"
                 val movieDlStatus = downloadStates[movieDownloadKey]
+                val movieDownloadOptions = remember(content.downloadUrl, content.downloadLinks) {
+                    resolveDownloadOptions(content.downloadUrl, content.downloadLinks)
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -273,7 +301,8 @@ fun ContentDetailScreen(
                                         posterUrl = content.posterUrl,
                                         type = content.type,
                                         streamUrl = content.streamUrl,
-                                        downloadUrl = content.downloadUrl
+                                        downloadUrl = content.downloadUrl,
+                                        downloadLinks = content.downloadLinks
                                     )
                                 )
                             } else {
@@ -286,20 +315,20 @@ fun ContentDetailScreen(
                     DownloadActionButton(
                         label = "Download",
                         status = movieDlStatus,
-                        enabled = content.downloadUrl.isNotBlank(),
+                        enabled = movieDownloadOptions.isNotEmpty(),
                         onClick = {
-                            viewModel.startDownload(
-                                context = context,
+                            pendingDownloadTarget = DownloadPickerTarget(
                                 itemKey = movieDownloadKey,
-                                url = content.downloadUrl,
-                                title = content.title
+                                displayTitle = content.title,
+                                fileTitle = content.title,
+                                options = movieDownloadOptions
                             )
                         },
                         modifier = Modifier.weight(1f),
                         testTag = "movie_download_button"
                     )
                 }
-                if (content.streamUrl.isBlank() || content.downloadUrl.isBlank()) {
+                if (content.streamUrl.isBlank() || movieDownloadOptions.isEmpty()) {
                     Text(
                         text = "Streaming and download links are not available for this title yet.",
                         style = MaterialTheme.typography.bodySmall,
@@ -379,10 +408,14 @@ fun ContentDetailScreen(
             items(seasonEpisodes, key = { it.episodeId }) { episode ->
                 val epKey = "episode_${episode.episodeId}"
                 val epDlStatus = downloadStates[epKey]
+                val epDownloadOptions = remember(episode.downloadUrl, episode.downloadLinks) {
+                    resolveDownloadOptions(episode.downloadUrl, episode.downloadLinks)
+                }
                 EpisodeCard(
                     episode = episode,
                     fallbackPoster = content.posterUrl,
                     downloadStatus = epDlStatus,
+                    downloadEnabled = epDownloadOptions.isNotEmpty(),
                     onStreamClick = {
                         if (episode.streamUrl.isNotBlank()) {
                             onPlayStream(
@@ -394,6 +427,7 @@ fun ContentDetailScreen(
                                     type = content.type,
                                     streamUrl = episode.streamUrl,
                                     downloadUrl = episode.downloadUrl,
+                                    downloadLinks = episode.downloadLinks,
                                     episodeId = episode.episodeId,
                                     episodeLabel = "S${episode.seasonNumber} E${episode.episodeNumber}"
                                 )
@@ -403,15 +437,13 @@ fun ContentDetailScreen(
                         }
                     },
                     onDownloadClick = {
-                        if (episode.downloadUrl.isNotBlank()) {
-                            viewModel.startDownload(
-                                context = context,
+                        if (epDownloadOptions.isNotEmpty()) {
+                            pendingDownloadTarget = DownloadPickerTarget(
                                 itemKey = epKey,
-                                url = episode.downloadUrl,
-                                title = "${content.title}_S${episode.seasonNumber}_E${episode.episodeNumber}_${episode.episodeTitle}"
+                                displayTitle = "S${episode.seasonNumber} E${episode.episodeNumber} • ${episode.episodeTitle}",
+                                fileTitle = "${content.title}_S${episode.seasonNumber}_E${episode.episodeNumber}_${episode.episodeTitle}",
+                                options = epDownloadOptions
                             )
-                        } else {
-                            openExternalUrl(context, episode.downloadUrl, "episode download")
                         }
                     },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -426,6 +458,7 @@ private fun EpisodeCard(
     episode: Episode,
     fallbackPoster: String,
     downloadStatus: DownloadStatus?,
+    downloadEnabled: Boolean,
     onStreamClick: () -> Unit,
     onDownloadClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -514,7 +547,7 @@ private fun EpisodeCard(
             DownloadActionButton(
                 label = "Download Ep ${episode.episodeNumber}",
                 status = downloadStatus,
-                enabled = episode.downloadUrl.isNotBlank(),
+                enabled = downloadEnabled,
                 onClick = onDownloadClick,
                 modifier = Modifier.weight(1f).height(48.dp),
                 testTag = "download_episode_${episode.episodeNumber}"
@@ -611,4 +644,114 @@ private fun MetaChip(icon: ImageVector?, text: String) {
             Text(text, style = MaterialTheme.typography.labelSmall, color = FlixoraTextPrimary, maxLines = 1)
         }
     }
+}
+
+private data class DownloadPickerTarget(
+    val itemKey: String,
+    val displayTitle: String,
+    val fileTitle: String,
+    val options: List<DownloadQualityOption>
+)
+
+@Composable
+internal fun SelectDownloadQualityDialog(
+    title: String,
+    options: List<DownloadQualityOption>,
+    onSelect: (DownloadQualityOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = FlixoraSurface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Select Quality",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = FlixoraTextPrimary
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FlixoraTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                options.forEach { option ->
+                    val subtitle = when (option.quality) {
+                        DownloadQualities.Q360P -> "Data Saver"
+                        DownloadQualities.Q480P -> "Standard SD"
+                        DownloadQualities.Q720P -> "HD Quality"
+                        DownloadQualities.Q1080P -> "Full HD"
+                        DownloadQualities.Q4K -> "Ultra HD"
+                        else -> "Direct Download"
+                    }
+                    Surface(
+                        color = FlixoraSurfaceElevated,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, FlixoraBorder, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelect(option) }
+                            .testTag("download_quality_${option.quality}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    color = FlixoraPurple.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.border(
+                                        0.8.dp,
+                                        FlixoraCyan.copy(alpha = 0.6f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                ) {
+                                    Text(
+                                        text = option.quality,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = FlixoraCyanLight,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = FlixoraTextPrimary
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Download ${option.quality}",
+                                tint = FlixoraCyanLight,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = FlixoraTextSecondary)
+            }
+        }
+    )
 }

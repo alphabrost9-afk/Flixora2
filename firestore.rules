@@ -45,6 +45,16 @@ service cloud.firestore {
              (url.size() == 0 || url.matches('^https?://.+'));
     }
 
+    function isValidDownloadLinks(links) {
+      return links is map &&
+             links.keys().hasOnly(['360p', '480p', '720p', '1080p', '4K']) &&
+             (!('360p' in links) || isValidUrl(links['360p'])) &&
+             (!('480p' in links) || isValidUrl(links['480p'])) &&
+             (!('720p' in links) || isValidUrl(links['720p'])) &&
+             (!('1080p' in links) || isValidUrl(links['1080p'])) &&
+             (!('4K' in links) || isValidUrl(links['4K']));
+    }
+
     function isValidAvatar(pic) {
       return pic is string &&
              (pic.size() == 0 ||
@@ -112,6 +122,7 @@ service cloud.firestore {
              isValidCategory(data.category) &&
              isValidUrl(data.streamUrl) &&
              isValidUrl(data.downloadUrl) &&
+             (!('downloadLinks' in data) || isValidDownloadLinks(data.downloadLinks)) &&
              (!('featured' in data) || data.featured is bool) &&
              (!('trending' in data) || data.trending is bool) &&
              (!('popular' in data) || data.popular is bool) &&
@@ -137,6 +148,7 @@ service cloud.firestore {
              (!('episodeDescription' in data) || (data.episodeDescription is string && data.episodeDescription.size() <= 2000)) &&
              isValidUrl(data.streamUrl) &&
              isValidUrl(data.downloadUrl) &&
+             (!('downloadLinks' in data) || isValidDownloadLinks(data.downloadLinks)) &&
              (!('duration' in data) || (data.duration is string && data.duration.size() <= 50)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -338,7 +350,7 @@ service cloud.firestore {
                        isAdmin() &&
                        incoming().createdBy == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'type', 'posterUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'createdBy', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['title', 'type', 'posterUrl', 'bannerUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'featured', 'trending', 'popular', 'createdBy', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['title', 'type', 'posterUrl', 'bannerUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'downloadLinks', 'featured', 'trending', 'popular', 'createdBy', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() &&
                        isValidId(contentId) &&
@@ -346,7 +358,7 @@ service cloud.firestore {
                        isAdmin() &&
                        incoming().createdBy == existing().createdBy &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'posterUrl', 'bannerUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'featured', 'trending', 'popular', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'posterUrl', 'bannerUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'downloadLinks', 'featured', 'trending', 'popular', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(contentId);
     }
@@ -385,7 +397,7 @@ service cloud.firestore {
                        isValidEpisode(incoming()) &&
                        isAdmin() &&
                        incoming().keys().hasAll(['contentId', 'seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'streamUrl', 'downloadUrl', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['contentId', 'seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'episodePoster', 'episodeDescription', 'streamUrl', 'downloadUrl', 'duration', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['contentId', 'seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'episodePoster', 'episodeDescription', 'streamUrl', 'downloadUrl', 'downloadLinks', 'duration', 'createdAt', 'updatedAt']) &&
                        exists(/databases/$(database)/documents/content/$(incoming().contentId));
 
       allow update: if isSignedIn() &&
@@ -394,7 +406,7 @@ service cloud.firestore {
                        isAdmin() &&
                        incoming().contentId == existing().contentId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'episodePoster', 'episodeDescription', 'streamUrl', 'downloadUrl', 'duration', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'episodePoster', 'episodeDescription', 'streamUrl', 'downloadUrl', 'downloadLinks', 'duration', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(episodeId);
     }

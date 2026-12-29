@@ -244,8 +244,27 @@ test("Only verified Admin can manage content, seasons, episodes, and social link
     spoofDb.collection("content").doc("movie_1").set({ ...moviePayload, createdBy: "spoof_999" })
   );
 
-  // Real verified Admin succeeds
-  await assertSucceeds(adminDb.collection("content").doc("movie_1").set(moviePayload));
+  // Real verified Admin succeeds (including multi-quality downloadLinks)
+  await assertSucceeds(
+    adminDb.collection("content").doc("movie_1").set({
+      ...moviePayload,
+      downloadLinks: {
+        "480p": "https://example.com/download/stellar-480p.mp4",
+        "720p": "https://example.com/download/stellar-720p.mp4",
+        "1080p": "https://example.com/download/stellar-1080p.mp4",
+      },
+    })
+  );
+
+  // Reject unknown quality key in downloadLinks
+  await assertFails(
+    adminDb.collection("content").doc("movie_bad_q").set({
+      ...moviePayload,
+      downloadLinks: {
+        "8K_invalid": "https://example.com/download/stellar-8k.mp4",
+      },
+    })
+  );
 
   // Signed-in users can read catalog
   await assertSucceeds(aliceDb.collection("content").get());
@@ -280,6 +299,11 @@ test("Only verified Admin can manage content, seasons, episodes, and social link
     episodeTitle: "Pilot Ignition",
     streamUrl: "https://example.com/anime1/ep1.m3u8",
     downloadUrl: "https://example.com/anime1/ep1.mp4",
+    downloadLinks: {
+      "360p": "https://example.com/anime1/ep1-360p.mp4",
+      "720p": "https://example.com/anime1/ep1-720p.mp4",
+      "4K": "https://example.com/anime1/ep1-4k.mp4",
+    },
     duration: "24m",
     createdAt: now,
     updatedAt: now,
@@ -293,6 +317,14 @@ test("Only verified Admin can manage content, seasons, episodes, and social link
     adminDb.collection("episodes").doc("ep_bad").set({
       ...epPayload,
       streamUrl: "javascript:alert(1)",
+    })
+  );
+  await assertFails(
+    adminDb.collection("episodes").doc("ep_bad_dl").set({
+      ...epPayload,
+      downloadLinks: {
+        "720p": "javascript:alert(1)",
+      },
     })
   );
 

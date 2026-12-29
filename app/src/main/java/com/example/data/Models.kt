@@ -44,6 +44,45 @@ object ContentTypes {
     }
 }
 
+object DownloadQualities {
+    const val Q360P = "360p"
+    const val Q480P = "480p"
+    const val Q720P = "720p"
+    const val Q1080P = "1080p"
+    const val Q4K = "4K"
+
+    val ALL = listOf(Q360P, Q480P, Q720P, Q1080P, Q4K)
+}
+
+data class DownloadQualityOption(
+    val quality: String,
+    val url: String
+)
+
+fun sanitizeDownloadLinks(links: Map<String, String>): Map<String, String> {
+    val cleaned = LinkedHashMap<String, String>()
+    DownloadQualities.ALL.forEach { quality ->
+        val url = links[quality]?.trim().orEmpty()
+        if (url.isNotBlank()) cleaned[quality] = url
+    }
+    return cleaned
+}
+
+fun resolveDownloadOptions(
+    downloadUrl: String,
+    downloadLinks: Map<String, String>
+): List<DownloadQualityOption> {
+    val ordered = DownloadQualities.ALL.mapNotNull { quality ->
+        val url = downloadLinks[quality]?.trim().orEmpty()
+        if (url.isNotBlank()) DownloadQualityOption(quality, url) else null
+    }
+    if (ordered.isNotEmpty()) return ordered
+    val fallback = downloadUrl.trim()
+    return if (fallback.isNotBlank()) {
+        listOf(DownloadQualityOption("Standard", fallback))
+    } else emptyList()
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
@@ -83,6 +122,7 @@ data class MediaContent(
     val category: String = ContentCategories.MOVIES,
     val streamUrl: String = "",
     val downloadUrl: String = "",
+    val downloadLinks: Map<String, String> = emptyMap(),
     val featured: Boolean = false,
     val trending: Boolean = false,
     val popular: Boolean = false,
@@ -114,6 +154,7 @@ data class Episode(
     val episodeDescription: String = "",
     val streamUrl: String = "",
     val downloadUrl: String = "",
+    val downloadLinks: Map<String, String> = emptyMap(),
     val duration: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

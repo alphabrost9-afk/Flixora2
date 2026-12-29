@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Public
@@ -51,6 +53,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,9 +70,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ContentCategories
 import com.example.data.ContentTypes
+import com.example.data.DownloadQualities
 import com.example.data.Episode
 import com.example.data.MediaContent
 import com.example.data.Season
+import com.example.data.resolveDownloadOptions
 import com.example.ui.components.EmptyCatalogView
 import com.example.ui.components.FlixoraGradientButton
 import com.example.ui.components.SafePosterImage
@@ -316,8 +321,16 @@ private fun AdminContentRow(
                         .clickable(onClick = onManageEpisodes)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
-            } else if (item.duration.isNotBlank()) {
-                Text(item.duration, style = MaterialTheme.typography.labelSmall, color = FlixoraTextMuted)
+            } else {
+                val dlQualities = resolveDownloadOptions(item.downloadUrl, item.downloadLinks)
+                    .joinToString(", ") { it.quality }
+                val meta = listOfNotNull(
+                    item.duration.takeIf { it.isNotBlank() },
+                    dlQualities.takeIf { it.isNotBlank() }?.let { "DL: $it" }
+                ).joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(meta, style = MaterialTheme.typography.labelSmall, color = FlixoraTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         IconButton(onClick = onEdit) {
@@ -344,8 +357,19 @@ private fun ContentEditorBottomSheet(
     var title by remember { mutableStateOf(existing?.title.orEmpty()) }
     var posterUrl by remember { mutableStateOf(existing?.posterUrl.orEmpty()) }
     var bannerUrl by remember { mutableStateOf(existing?.bannerUrl.orEmpty()) }
-    var streamUrl by remember { mutableStateOf(existing?.streamUrl.orEmpty()) }
-    var downloadUrl by remember { mutableStateOf(existing?.downloadUrl.orEmpty()) }
+    var streamUrl by remember(existing) { mutableStateOf(existing?.streamUrl.orEmpty()) }
+    var downloadUrl by remember(existing) {
+        mutableStateOf(
+            if (existing != null) initialFallbackDownloadUrl(existing.downloadUrl, existing.downloadLinks) else ""
+        )
+    }
+    val downloadLinksMap = remember(existing) {
+        mutableStateMapOf<String, String>().apply {
+            DownloadQualities.ALL.forEach { q ->
+                put(q, existing?.downloadLinks?.get(q).orEmpty())
+            }
+        }
+    }
     var description by remember { mutableStateOf(existing?.description.orEmpty()) }
     var duration by remember { mutableStateOf(existing?.duration ?: if (isMovie) "" else "Series") }
     var releaseYear by remember { mutableStateOf((existing?.releaseYear ?: 2025L).toString()) }
@@ -367,6 +391,7 @@ private fun ContentEditorBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -378,8 +403,13 @@ private fun ContentEditorBottomSheet(
 
             if (isMovie) {
                 OutlinedTextField(streamUrl, { streamUrl = it }, label = { Text("Streaming URL (unique for this movie)") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth().testTag("admin_stream_url_input"))
-                OutlinedTextField(downloadUrl, { downloadUrl = it }, label = { Text("Download URL (unique for this movie)") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth().testTag("admin_download_url_input"))
                 OutlinedTextField(duration, { duration = it }, label = { Text("Movie Length (e.g. 2h 10m)") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth())
+                DownloadQualitiesSection(
+                    downloadLinks = downloadLinksMap,
+                    fallbackUrl = downloadUrl,
+                    onFallbackUrlChange = { downloadUrl = it },
+                    fieldTagPrefix = "movie_dl"
+                )
             } else {
                 OutlinedTextField(
                     seasonNumber,
@@ -457,6 +487,7 @@ private fun ContentEditorBottomSheet(
                             category = category,
                             streamUrl = if (isMovie) streamUrl else "",
                             downloadUrl = if (isMovie) downloadUrl else "",
+                            downloadLinks = if (isMovie) downloadLinksMap.toMap() else emptyMap(),
                             featured = featured,
                             trending = trending,
                             popular = popular
@@ -577,7 +608,7 @@ private fun EpisodeManagerBottomSheet(
                     existing = existingEp,
                     isBusy = isBusy,
                     onCancel = { showEpisodeForm = false; editingEpisode = null },
-                    onSave = { sNum, epNum, epTitle, epStream, epDownload, epPoster, epDesc, epDur ->
+                    onSave = { sNum, epNum, epTitle, epStream, epDownload, epDownloadLinks, epPoster, epDesc, epDur ->
                         viewModel.saveEpisode(
                             existingId = existingEp?.episodeId,
                             contentId = content.contentId,
@@ -589,6 +620,7 @@ private fun EpisodeManagerBottomSheet(
                             episodeDescription = epDesc,
                             streamUrl = epStream,
                             downloadUrl = epDownload,
+                            downloadLinks = epDownloadLinks,
                             duration = epDur
                         ) {
                             selectedSeasonNum = sNum
@@ -634,10 +666,14 @@ private fun EpisodeManagerBottomSheet(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Ep ${ep.episodeNumber}: ${ep.episodeTitle}", style = MaterialTheme.typography.titleSmall, color = FlixoraTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val dlOptions = resolveDownloadOptions(ep.downloadUrl, ep.downloadLinks)
+                                    val dlLabel = if (dlOptions.isEmpty()) "—" else dlOptions.joinToString(", ") { it.quality }
                                     Text(
-                                        text = "Stream: ${if (ep.streamUrl.isNotBlank()) "✓" else "—"}  •  Download: ${if (ep.downloadUrl.isNotBlank()) "✓" else "—"}",
+                                        text = "Stream: ${if (ep.streamUrl.isNotBlank()) "✓" else "—"}  •  Download: $dlLabel",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
-                                        color = FlixoraCyanLight
+                                        color = FlixoraCyanLight,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 IconButton(onClick = { editingEpisode = ep; showEpisodeForm = true }) {
@@ -662,13 +698,24 @@ private fun EpisodeFormInline(
     existing: Episode?,
     isBusy: Boolean,
     onCancel: () -> Unit,
-    onSave: (Long, Long, String, String, String, String, String, String) -> Unit
+    onSave: (Long, Long, String, String, String, Map<String, String>, String, String, String) -> Unit
 ) {
     var seasonNum by remember(existing) { mutableStateOf(initialSeasonNum.toString()) }
     var episodeNum by remember(existing) { mutableStateOf(initialEpisodeNum.toString()) }
     var epTitle by remember(existing) { mutableStateOf(existing?.episodeTitle.orEmpty()) }
     var streamUrl by remember(existing) { mutableStateOf(existing?.streamUrl.orEmpty()) }
-    var downloadUrl by remember(existing) { mutableStateOf(existing?.downloadUrl.orEmpty()) }
+    var downloadUrl by remember(existing) {
+        mutableStateOf(
+            if (existing != null) initialFallbackDownloadUrl(existing.downloadUrl, existing.downloadLinks) else ""
+        )
+    }
+    val downloadLinksMap = remember(existing) {
+        mutableStateMapOf<String, String>().apply {
+            DownloadQualities.ALL.forEach { q ->
+                put(q, existing?.downloadLinks?.get(q).orEmpty())
+            }
+        }
+    }
     var posterUrl by remember(existing) { mutableStateOf(existing?.episodePoster.orEmpty()) }
     var description by remember(existing) { mutableStateOf(existing?.episodeDescription.orEmpty()) }
     var duration by remember(existing) { mutableStateOf(existing?.duration.orEmpty()) }
@@ -679,6 +726,7 @@ private fun EpisodeFormInline(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -688,7 +736,12 @@ private fun EpisodeFormInline(
         }
         OutlinedTextField(epTitle, { epTitle = it }, label = { Text("Episode Title *") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth().testTag("admin_episode_title_input"))
         OutlinedTextField(streamUrl, { streamUrl = it }, label = { Text("Episode Streaming URL (unique)") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth().testTag("admin_episode_stream_input"))
-        OutlinedTextField(downloadUrl, { downloadUrl = it }, label = { Text("Episode Download URL (unique)") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth().testTag("admin_episode_download_input"))
+        DownloadQualitiesSection(
+            downloadLinks = downloadLinksMap,
+            fallbackUrl = downloadUrl,
+            onFallbackUrlChange = { downloadUrl = it },
+            fieldTagPrefix = "episode_dl"
+        )
         OutlinedTextField(duration, { duration = it }, label = { Text("Duration (optional, e.g. 24m)") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(posterUrl, { posterUrl = it }, label = { Text("Episode Poster URL (optional)") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") }, maxLines = 2, colors = colors, modifier = Modifier.fillMaxWidth())
@@ -705,7 +758,7 @@ private fun EpisodeFormInline(
                     onSave(
                         seasonNum.toLongOrNull() ?: initialSeasonNum,
                         episodeNum.toLongOrNull() ?: initialEpisodeNum,
-                        epTitle, streamUrl, downloadUrl, posterUrl, description, duration
+                        epTitle, streamUrl, downloadUrl, downloadLinksMap.toMap(), posterUrl, description, duration
                     )
                 },
                 modifier = Modifier.weight(1.3f).height(48.dp),
@@ -713,6 +766,103 @@ private fun EpisodeFormInline(
             )
         }
     }
+}
+
+@Composable
+private fun DownloadQualitiesSection(
+    downloadLinks: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>,
+    fallbackUrl: String,
+    onFallbackUrlChange: (String) -> Unit,
+    fieldTagPrefix: String
+) {
+    val colors = adminFieldColors()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(FlixoraSurfaceElevated)
+            .border(1.dp, FlixoraBorder, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = null,
+                tint = FlixoraCyanLight,
+                modifier = Modifier.size(18.dp)
+            )
+            Column {
+                Text(
+                    text = "Download URLs by Quality",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = FlixoraTextPrimary
+                )
+                Text(
+                    text = "Add URLs for any qualities you want users to choose.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlixoraTextMuted
+                )
+            }
+        }
+
+        DownloadQualities.ALL.forEach { quality ->
+            val currentVal = downloadLinks[quality].orEmpty()
+            OutlinedTextField(
+                value = currentVal,
+                onValueChange = { downloadLinks[quality] = it },
+                label = { Text("$quality Download URL") },
+                placeholder = { Text("https://... ($quality)") },
+                leadingIcon = {
+                    Surface(
+                        color = FlixoraPurple.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.padding(start = 8.dp, end = 6.dp)
+                    ) {
+                        Text(
+                            text = quality,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = FlixoraCyanLight,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                },
+                singleLine = true,
+                colors = colors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${fieldTagPrefix}_${quality}_input")
+            )
+        }
+
+        OutlinedTextField(
+            value = fallbackUrl,
+            onValueChange = onFallbackUrlChange,
+            label = { Text("Default Download URL (optional)") },
+            placeholder = { Text("Auto-filled if left blank") },
+            singleLine = true,
+            colors = colors,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("${fieldTagPrefix}_default_input")
+        )
+    }
+}
+
+private fun initialFallbackDownloadUrl(
+    downloadUrl: String,
+    downloadLinks: Map<String, String>
+): String {
+    val trimmed = downloadUrl.trim()
+    if (trimmed.isBlank()) return ""
+    val linkedValues = downloadLinks.values.map { it.trim() }.filter { it.isNotBlank() }
+    return if (trimmed in linkedValues) "" else trimmed
 }
 
 @Composable

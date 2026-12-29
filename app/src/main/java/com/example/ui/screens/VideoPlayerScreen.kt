@@ -81,6 +81,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.data.findActivity
+import com.example.data.resolveDownloadOptions
 import com.example.data.resolvePlaybackSource
 import com.example.ui.components.FlixoraGradientButton
 import com.example.ui.theme.FlixoraBg
@@ -124,6 +125,24 @@ fun VideoPlayerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var showQualityDialog by remember { mutableStateOf(false) }
+    val downloadOptions = remember(playback.downloadUrl, playback.downloadLinks) {
+        resolveDownloadOptions(playback.downloadUrl, playback.downloadLinks)
+    }
+
+    if (showQualityDialog && downloadOptions.isNotEmpty()) {
+        val displayLabel = "${playback.title} ${playback.episodeLabel}".trim()
+        SelectDownloadQualityDialog(
+            title = displayLabel,
+            options = downloadOptions,
+            onSelect = { option ->
+                showQualityDialog = false
+                val key = if (playback.episodeId.isNotBlank()) "episode_${playback.episodeId}" else "movie_${playback.contentId}"
+                viewModel.startDownload(context, key, option.url, "${displayLabel}_${option.quality}")
+            },
+            onDismiss = { showQualityDialog = false }
+        )
+    }
 
     val inImmersiveFullscreen = isFullscreen || customFullscreenView != null
 
@@ -429,15 +448,13 @@ fun VideoPlayerScreen(
                         )
                     }
 
-                    if (playback.downloadUrl.isNotBlank()) {
+                    if (downloadOptions.isNotEmpty()) {
                         FlixoraGradientButton(
                             text = "Download",
                             icon = Icons.Rounded.Download,
-                            onClick = {
-                                val key = if (playback.episodeId.isNotBlank()) "episode_${playback.episodeId}" else "movie_${playback.contentId}"
-                                viewModel.startDownload(context, key, playback.downloadUrl, "${playback.title} ${playback.episodeLabel}".trim())
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                            onClick = { showQualityDialog = true },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            testTag = "player_download_button"
                         )
                     }
                 }
