@@ -143,7 +143,7 @@ fun CategoryScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         EmptyCatalogView(
                             title = "No $selectedCategory yet",
-                            subtitle = "New $selectedCategory titles published by the Admin will appear right here."
+                            subtitle = "New $selectedCategory titles will appear right here as soon as they are published."
                         )
                     }
                 } else {

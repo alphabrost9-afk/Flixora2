@@ -104,10 +104,10 @@ fun AdminPanelScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(28.dp)) {
                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = FlixoraError, modifier = Modifier.size(48.dp))
                 Spacer(Modifier.height(12.dp))
-                Text("Admin Access Denied", style = MaterialTheme.typography.headlineMedium, color = FlixoraTextPrimary)
+                Text("Access Denied", style = MaterialTheme.typography.headlineMedium, color = FlixoraTextPrimary)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Only the authorized Administrator account ($ADMIN_EMAIL) can access this panel.",
+                    "Only the authorized owner account can access this screen.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = FlixoraTextSecondary
                 )
@@ -136,7 +136,7 @@ fun AdminPanelScreen(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = FlixoraTextPrimary)
             }
             Column {
-                Text("Admin Panel", style = MaterialTheme.typography.headlineMedium, color = FlixoraTextPrimary)
+                Text("Studio Hub", style = MaterialTheme.typography.headlineMedium, color = FlixoraTextPrimary)
                 Text(ADMIN_EMAIL, style = MaterialTheme.typography.labelSmall, color = FlixoraCyanLight)
             }
         }

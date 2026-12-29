@@ -110,7 +110,7 @@ fun HomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AdminPanelSettings,
-                            contentDescription = "Open Admin Panel",
+                            contentDescription = "Manage catalog",
                             tint = FlixoraCyanLight,
                             modifier = Modifier.size(24.dp)
                         )
@@ -247,11 +247,11 @@ fun HomeScreen(
                             EmptyCatalogView(
                                 title = "Your FLIXORA theater awaits",
                                 subtitle = if (isAdmin) {
-                                    "You're signed in as Admin. Open the Admin Panel to publish Movies, Anime, Web Series, and Episodes."
+                                    "Open the Studio Hub to publish Movies, Anime, Web Series, and Episodes."
                                 } else {
                                     "No titles have been published yet. Check back soon as new releases arrive!"
                                 },
-                                actionLabel = if (isAdmin) "Open Admin Panel" else null,
+                                actionLabel = if (isAdmin) "Open Studio Hub" else null,
                                 onActionClick = if (isAdmin) onAdminClick else null
                             )
                         }

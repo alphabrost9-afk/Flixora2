@@ -206,7 +206,7 @@ fun ProfileScreen(
                     modifier = Modifier.border(1.dp, FlixoraCyan, RoundedCornerShape(999.dp))
                 ) {
                     Text(
-                        text = "ADMIN • GROUP LEADER",
+                        text = "GROUP LEADER",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = FlixoraCyanLight,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
@@ -355,7 +355,7 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Rounded.AdminPanelSettings, null, tint = FlixoraCyanLight, modifier = Modifier.size(28.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Admin Panel", style = MaterialTheme.typography.titleMedium, color = FlixoraTextPrimary)
+                                Text("Studio Hub", style = MaterialTheme.typography.titleMedium, color = FlixoraTextPrimary)
                                 Text("Manage content, episodes, members & social links", style = MaterialTheme.typography.bodySmall, color = FlixoraTextSecondary)
                             }
                         }

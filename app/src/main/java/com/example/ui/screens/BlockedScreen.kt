@@ -78,7 +78,7 @@ fun BlockedScreen(onSignOut: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Your account has been blocked by the FLIXORA Administrator. Access to streaming, downloads, and profile features is currently disabled.",
+                text = "Your account has been suspended on FLIXORA. Access to streaming, downloads, and profile features is currently disabled.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = FlixoraTextSecondary,
                 textAlign = TextAlign.Center

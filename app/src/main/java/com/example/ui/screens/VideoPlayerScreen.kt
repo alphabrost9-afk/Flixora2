@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -34,15 +35,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
@@ -124,7 +122,6 @@ fun VideoPlayerScreen(
     var isBuffering by remember { mutableStateOf(true) }
     var fatalError by remember(playback.streamUrl) { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
-    var fillScreenMode by remember { mutableStateOf(false) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
@@ -162,6 +159,8 @@ fun VideoPlayerScreen(
                 .setUserAgent("Mozilla/5.0 (Android 14; Mobile) FlixoraPlayer/1.0")
             ExoPlayer.Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .setSeekBackIncrementMs(10_000L)
+                .setSeekForwardIncrementMs(10_000L)
                 .build().apply {
                     setMediaItem(MediaItem.fromUri(resolved.directStreamUrl))
                     if (playback.startPositionMs > 0L) seekTo(playback.startPositionMs)
@@ -332,11 +331,7 @@ fun VideoPlayerScreen(
                                 if (playerView.player !== exoPlayer) {
                                     playerView.player = exoPlayer
                                 }
-                                playerView.resizeMode = if (fillScreenMode && inImmersiveFullscreen) {
-                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                } else {
-                                    AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
+                                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -347,6 +342,7 @@ fun VideoPlayerScreen(
                     else -> {
                         InAppWebVideoPlayer(
                             url = resolved.embedUrl,
+                            youtubeVideoId = resolved.youtubeVideoId,
                             onLoadingChange = { isBuffering = it },
                             onLoadError = { err -> fatalError = err },
                             onShowCustomView = { view, callback ->
@@ -486,69 +482,6 @@ fun VideoPlayerScreen(
                 )
             }
         }
-
-        // Minimal floating corner controls in fullscreen (do not shrink video height)
-        if (inImmersiveFullscreen) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.55f),
-                    shape = CircleShape
-                ) {
-                    IconButton(
-                        onClick = exitFullscreen,
-                        modifier = Modifier.testTag("fullscreen_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Exit fullscreen",
-                            tint = Color.White
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (playerMode == PlayerMode.NATIVE_EXO && customFullscreenView == null) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.55f),
-                            shape = CircleShape
-                        ) {
-                            IconButton(
-                                onClick = { fillScreenMode = !fillScreenMode },
-                                modifier = Modifier.testTag("fullscreen_resize_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AspectRatio,
-                                    contentDescription = if (fillScreenMode) "Fit video" else "Fill screen",
-                                    tint = if (fillScreenMode) FlixoraCyanLight else Color.White
-                                )
-                            }
-                        }
-                    }
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        shape = CircleShape
-                    ) {
-                        IconButton(
-                            onClick = exitFullscreen,
-                            modifier = Modifier.testTag("exit_fullscreen_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FullscreenExit,
-                                contentDescription = "Exit fullscreen",
-                                tint = Color.White
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -556,6 +489,7 @@ fun VideoPlayerScreen(
 @Composable
 private fun InAppWebVideoPlayer(
     url: String,
+    youtubeVideoId: String?,
     onLoadingChange: (Boolean) -> Unit,
     onLoadError: (String) -> Unit,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
@@ -569,6 +503,8 @@ private fun InAppWebVideoPlayer(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(android.graphics.Color.BLACK)
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -626,9 +562,17 @@ private fun InAppWebVideoPlayer(
         }
     }
 
-    LaunchedEffect(webView, url) {
+    LaunchedEffect(webView, url, youtubeVideoId) {
         onLoadingChange(true)
-        webView.loadUrl(url)
+        val safeYtId = youtubeVideoId?.takeIf { Regex("^[a-zA-Z0-9_-]{11}$").matches(it) }
+        if (safeYtId != null) {
+            // Official fix for YouTube Error 153 on Android WebView: send HTTPS origin + Referer header
+            val appOrigin = "https://${context.packageName}"
+            val html = buildYouTubeEmbedHtml(videoId = safeYtId, origin = appOrigin)
+            webView.loadDataWithBaseURL("$appOrigin/", html, "text/html", "UTF-8", null)
+        } else {
+            webView.loadUrl(url)
+        }
     }
 
     DisposableEffect(webView) {
@@ -643,6 +587,34 @@ private fun InAppWebVideoPlayer(
         factory = { webView },
         modifier = Modifier.fillMaxSize().testTag("in_app_web_player")
     )
+}
+
+private fun buildYouTubeEmbedHtml(videoId: String, origin: String): String {
+    val embedSrc = "https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&fs=1&modestbranding=1&origin=$origin"
+    return """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+          <meta name="referrer" content="strict-origin-when-cross-origin" />
+          <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+            iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+          </style>
+        </head>
+        <body>
+          <iframe
+            src="$embedSrc"
+            title="YouTube video player"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+            allowfullscreen>
+          </iframe>
+        </body>
+        </html>
+    """.trimIndent()
 }
 
 @Composable

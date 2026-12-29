@@ -248,7 +248,7 @@ class FlixoraRepository(
     suspend fun setMemberBlocked(targetUid: String, blocked: Boolean): Result<Unit> {
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
             db.collection("users").document(targetUid)
                 .update(
                     mapOf(
@@ -269,7 +269,7 @@ class FlixoraRepository(
         val targetUid = member.uid.ifBlank { member.docId }
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
             val batch = db.batch()
             if (member.usernameLower.isNotBlank()) {
                 batch.delete(db.collection("usernames").document(member.usernameLower))
@@ -345,7 +345,7 @@ class FlixoraRepository(
 
         return try {
             val uid = requireUserId()
-            check(isCurrentUserAdmin()) { "Only the verified Admin can manage content." }
+            check(isCurrentUserAdmin()) { "You do not have permission to manage content." }
             val docRef = if (existingId.isNullOrBlank()) {
                 db.collection("content").document()
             } else {
@@ -405,7 +405,7 @@ class FlixoraRepository(
     suspend fun deleteContent(contentId: String): Result<Unit> {
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
             // Clean up child seasons & episodes first in batches
             val seasonsSnap = db.collection("seasons").whereEqualTo("contentId", contentId).get().await()
             val episodesSnap = db.collection("episodes").whereEqualTo("contentId", contentId).get().await()
@@ -462,7 +462,7 @@ class FlixoraRepository(
         }
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
             val docRef = db.collection("seasons").document()
             docRef.set(
                 mapOf(
@@ -484,7 +484,7 @@ class FlixoraRepository(
     suspend fun deleteSeason(seasonId: String): Result<Unit> {
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
             val epSnap = db.collection("episodes").whereEqualTo("seasonId", seasonId).get().await()
             val batch = db.batch()
             epSnap.documents.forEach { batch.delete(it.reference) }
@@ -534,7 +534,7 @@ class FlixoraRepository(
 
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
 
             // Auto-create season doc if admin typed a season number with no existing seasonId
             var resolvedSeasonId = seasonId
@@ -608,7 +608,7 @@ class FlixoraRepository(
     suspend fun deleteEpisode(episodeId: String): Result<Unit> {
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
             db.collection("episodes").document(episodeId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -646,7 +646,7 @@ class FlixoraRepository(
         }
         return try {
             requireUserId()
-            check(isCurrentUserAdmin()) { "Admin access required." }
+            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
             db.collection("settings").document("social")
                 .set(
                     mapOf(

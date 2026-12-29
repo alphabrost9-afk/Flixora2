@@ -44,7 +44,8 @@ data class ResolvedPlayback(
     val originalUrl: String,
     val directStreamUrl: String,
     val embedUrl: String,
-    val preferWebPlayer: Boolean
+    val preferWebPlayer: Boolean,
+    val youtubeVideoId: String? = null
 )
 
 /**
@@ -76,12 +77,13 @@ fun resolvePlaybackSource(rawUrl: String): ResolvedPlayback {
     if (lower.contains("youtube.com") || lower.contains("youtu.be")) {
         val ytId = extractYouTubeId(trimmed)
         if (!ytId.isNullOrBlank()) {
-            val embed = "https://www.youtube.com/embed/$ytId?autoplay=1&playsinline=1&rel=0"
+            val embed = "https://www.youtube.com/embed/$ytId?autoplay=1&playsinline=1&rel=0&fs=1"
             return ResolvedPlayback(
                 originalUrl = trimmed,
                 directStreamUrl = trimmed,
                 embedUrl = embed,
-                preferWebPlayer = true
+                preferWebPlayer = true,
+                youtubeVideoId = ytId
             )
         }
     }

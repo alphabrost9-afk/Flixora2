@@ -304,7 +304,7 @@ class FlixoraViewModel(
     // --- Admin Member Management ---
     fun setMemberBlocked(targetUid: String, blocked: Boolean) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -319,7 +319,7 @@ class FlixoraViewModel(
 
     fun deleteMember(member: UserProfile) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -352,7 +352,7 @@ class FlixoraViewModel(
         onSuccess: (String) -> Unit = {}
     ) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -372,7 +372,7 @@ class FlixoraViewModel(
 
     fun deleteContent(contentId: String, onSuccess: () -> Unit = {}) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -389,7 +389,7 @@ class FlixoraViewModel(
     // --- Admin Seasons & Episodes Management ---
     fun addSeason(contentId: String, seasonNumber: Long, seasonTitle: String = "", onSuccess: () -> Unit = {}) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -405,7 +405,7 @@ class FlixoraViewModel(
 
     fun deleteSeason(seasonId: String) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -432,7 +432,7 @@ class FlixoraViewModel(
         onSuccess: () -> Unit = {}
     ) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -451,7 +451,7 @@ class FlixoraViewModel(
 
     fun deleteEpisode(episodeId: String) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {
@@ -466,7 +466,7 @@ class FlixoraViewModel(
     // --- Admin Social Links Management ---
     fun updateSocialSettings(instagramLink: String, telegramLink: String) {
         if (!isAdmin) {
-            emitMessage("Admin access required.")
+            emitMessage("You do not have permission for this action.")
             return
         }
         viewModelScope.launch {

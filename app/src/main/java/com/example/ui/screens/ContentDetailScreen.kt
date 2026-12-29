@@ -103,7 +103,7 @@ fun ContentDetailScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyCatalogView(
                     title = "Content not found",
-                    subtitle = "This title may have been removed by the Admin."
+                    subtitle = "This title is currently unavailable."
                 )
                 FlixoraGradientButton(text = "Go Back", onClick = onBackClick)
             }
@@ -178,7 +178,7 @@ fun ContentDetailScreen(
                                 .background(Color(0x88070714))
                                 .testTag("detail_admin_edit_button")
                         ) {
-                            Icon(Icons.Rounded.AdminPanelSettings, contentDescription = "Manage in Admin", tint = FlixoraCyanLight)
+                            Icon(Icons.Rounded.AdminPanelSettings, contentDescription = "Manage title", tint = FlixoraCyanLight)
                         }
                     }
                 }
@@ -301,7 +301,7 @@ fun ContentDetailScreen(
                 }
                 if (content.streamUrl.isBlank() || content.downloadUrl.isBlank()) {
                     Text(
-                        text = "Authorized streaming/download URLs can be configured in the Admin Panel.",
+                        text = "Streaming and download links are not available for this title yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = FlixoraTextMuted,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
