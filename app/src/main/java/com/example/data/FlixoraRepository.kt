@@ -265,6 +265,190 @@ class FlixoraRepository(
         }
     }
 
+    suspend fun updateMemberContentPermissions(
+        targetUid: String,
+        canUpload: Boolean,
+        canEdit: Boolean,
+        canDelete: Boolean
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            check(isCurrentUserAdmin()) { "Only the authorized owner can manage member permissions." }
+            db.collection("users").document(targetUid)
+                .update(
+                    mapOf(
+                        "canUploadContent" to canUpload,
+                        "canEditContent" to canEdit,
+                        "canDeleteContent" to canDelete,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "users/$targetUid")
+            Result.failure(e)
+        }
+    }
+
+    fun observeContentAuditLogs(): Flow<List<ContentAuditLog>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("contentAuditLogs")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(ContentAuditLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(uid, error, OperationType.LIST, "contentAuditLogs")
+                    throw error
+                }
+        )
+    }
+
+    private fun appendAuditLog(
+        batch: com.google.firebase.firestore.WriteBatch,
+        actorUid: String,
+        actorProfile: UserProfile?,
+        action: String,
+        targetType: String,
+        targetId: String,
+        targetTitle: String,
+        summary: String,
+        changes: List<String>
+    ) {
+        val logRef = db.collection("contentAuditLogs").document()
+        val actorRole = if (isCurrentUserAdmin()) "owner" else "editor"
+        val cleanName = actorProfile?.fullName?.trim()?.ifBlank { "Member" } ?: "Member"
+        val cleanUsername = actorProfile?.username?.trim().orEmpty().take(40)
+        val logData = mapOf(
+            "actorUid" to actorUid,
+            "actorName" to cleanName.take(80),
+            "actorUsername" to cleanUsername,
+            "actorAvatar" to (actorProfile?.profilePic.orEmpty()),
+            "actorRole" to actorRole,
+            "action" to action,
+            "targetType" to targetType,
+            "targetId" to targetId,
+            "targetTitle" to targetTitle.ifBlank { "Untitled" }.take(180),
+            "summary" to summary.ifBlank { "$action $targetType" }.take(500),
+            "changes" to changes.take(20),
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        batch.set(logRef, logData)
+    }
+
+    private fun buildContentDiff(
+        previous: MediaContent?,
+        title: String,
+        type: String,
+        posterUrl: String,
+        bannerUrl: String,
+        description: String,
+        releaseYear: Long,
+        genre: String,
+        duration: String,
+        category: String,
+        streamUrl: String,
+        downloadUrl: String,
+        downloadLinks: Map<String, String>,
+        featured: Boolean,
+        trending: Boolean,
+        popular: Boolean
+    ): List<String> {
+        if (previous == null) {
+            val parts = mutableListOf<String>()
+            parts.add("Type: ${ContentTypes.displayLabel(type)} • Category: $category")
+            if (streamUrl.isNotBlank()) parts.add("Stream URL: added")
+            if (downloadLinks.isNotEmpty()) {
+                parts.add("Downloads: ${downloadLinks.keys.joinToString(", ")}")
+            } else if (downloadUrl.isNotBlank()) {
+                parts.add("Download URL: added")
+            }
+            if (duration.isNotBlank()) parts.add("Duration: $duration")
+            return parts
+        }
+        val diffs = mutableListOf<String>()
+        if (previous.title != title) diffs.add("Title: \"${previous.title}\" → \"$title\"")
+        if (previous.type != type) diffs.add("Type: ${ContentTypes.displayLabel(previous.type)} → ${ContentTypes.displayLabel(type)}")
+        if (previous.category != category) diffs.add("Category: ${previous.category} → $category")
+        if (previous.releaseYear != releaseYear) diffs.add("Year: ${previous.releaseYear} → $releaseYear")
+        if (previous.genre != genre) diffs.add("Genre: \"${previous.genre}\" → \"$genre\"")
+        if (previous.duration != duration) diffs.add("Duration: \"${previous.duration}\" → \"$duration\"")
+        if (previous.posterUrl != posterUrl) diffs.add("Poster URL: updated")
+        if (previous.bannerUrl != bannerUrl) diffs.add("Banner URL: updated")
+        if (previous.streamUrl != streamUrl) diffs.add(if (streamUrl.isBlank()) "Stream URL: removed" else if (previous.streamUrl.isBlank()) "Stream URL: added" else "Stream URL: updated")
+        if (previous.downloadUrl != downloadUrl) diffs.add(if (downloadUrl.isBlank()) "Default Download: removed" else if (previous.downloadUrl.isBlank()) "Default Download: added" else "Default Download: updated")
+        DownloadQualities.ALL.forEach { q ->
+            val oldQ = previous.downloadLinks[q]?.trim().orEmpty()
+            val newQ = downloadLinks[q]?.trim().orEmpty()
+            if (oldQ != newQ) {
+                diffs.add(
+                    when {
+                        newQ.isBlank() -> "$q Download: removed"
+                        oldQ.isBlank() -> "$q Download: added"
+                        else -> "$q Download: updated"
+                    }
+                )
+            }
+        }
+        if (previous.description != description) diffs.add("Description: updated")
+        if (previous.featured != featured) diffs.add("Featured: ${if (previous.featured) "Yes" else "No"} → ${if (featured) "Yes" else "No"}")
+        if (previous.trending != trending) diffs.add("Trending: ${if (previous.trending) "Yes" else "No"} → ${if (trending) "Yes" else "No"}")
+        if (previous.popular != popular) diffs.add("Popular: ${if (previous.popular) "Yes" else "No"} → ${if (popular) "Yes" else "No"}")
+        return diffs
+    }
+
+    private fun buildEpisodeDiff(
+        previous: Episode?,
+        seasonNumber: Long,
+        episodeNumber: Long,
+        episodeTitle: String,
+        episodePoster: String,
+        episodeDescription: String,
+        streamUrl: String,
+        downloadUrl: String,
+        downloadLinks: Map<String, String>,
+        duration: String
+    ): List<String> {
+        if (previous == null) {
+            val parts = mutableListOf("Season $seasonNumber • Episode $episodeNumber")
+            if (streamUrl.isNotBlank()) parts.add("Stream URL: added")
+            if (downloadLinks.isNotEmpty()) {
+                parts.add("Downloads: ${downloadLinks.keys.joinToString(", ")}")
+            } else if (downloadUrl.isNotBlank()) {
+                parts.add("Download URL: added")
+            }
+            if (duration.isNotBlank()) parts.add("Duration: $duration")
+            return parts
+        }
+        val diffs = mutableListOf<String>()
+        if (previous.seasonNumber != seasonNumber) diffs.add("Season: ${previous.seasonNumber} → $seasonNumber")
+        if (previous.episodeNumber != episodeNumber) diffs.add("Episode #: ${previous.episodeNumber} → $episodeNumber")
+        if (previous.episodeTitle != episodeTitle) diffs.add("Title: \"${previous.episodeTitle}\" → \"$episodeTitle\"")
+        if (previous.duration != duration) diffs.add("Duration: \"${previous.duration}\" → \"$duration\"")
+        if (previous.episodePoster != episodePoster) diffs.add("Poster URL: updated")
+        if (previous.episodeDescription != episodeDescription) diffs.add("Description: updated")
+        if (previous.streamUrl != streamUrl) diffs.add(if (streamUrl.isBlank()) "Stream URL: removed" else if (previous.streamUrl.isBlank()) "Stream URL: added" else "Stream URL: updated")
+        if (previous.downloadUrl != downloadUrl) diffs.add(if (downloadUrl.isBlank()) "Default Download: removed" else if (previous.downloadUrl.isBlank()) "Default Download: added" else "Default Download: updated")
+        DownloadQualities.ALL.forEach { q ->
+            val oldQ = previous.downloadLinks[q]?.trim().orEmpty()
+            val newQ = downloadLinks[q]?.trim().orEmpty()
+            if (oldQ != newQ) {
+                diffs.add(
+                    when {
+                        newQ.isBlank() -> "$q Download: removed"
+                        oldQ.isBlank() -> "$q Download: added"
+                        else -> "$q Download: updated"
+                    }
+                )
+            }
+        }
+        return diffs
+    }
+
     suspend fun deleteMemberAccount(member: UserProfile): Result<Unit> {
         val targetUid = member.uid.ifBlank { member.docId }
         return try {
@@ -318,7 +502,9 @@ class FlixoraRepository(
         downloadLinks: Map<String, String> = emptyMap(),
         featured: Boolean,
         trending: Boolean,
-        popular: Boolean
+        popular: Boolean,
+        actorProfile: UserProfile? = null,
+        previousContent: MediaContent? = null
     ): Result<String> {
         val cleanTitle = title.trim()
         val cleanPoster = posterUrl.trim()
@@ -329,6 +515,7 @@ class FlixoraRepository(
         val cleanStream = streamUrl.trim()
         val cleanDownloadLinks = sanitizeDownloadLinks(downloadLinks)
         val cleanDownload = downloadUrl.trim().ifBlank { cleanDownloadLinks.values.lastOrNull().orEmpty() }
+        val cleanCategory = if (category in ContentCategories.ALL) category else ContentCategories.OTHER_CONTENT
 
         if (cleanTitle.isBlank() || cleanTitle.length > 150) {
             return Result.failure(IllegalArgumentException("Title must be 1–150 characters."))
@@ -349,13 +536,48 @@ class FlixoraRepository(
 
         return try {
             val uid = requireUserId()
-            check(isCurrentUserAdmin()) { "You do not have permission to manage content." }
-            val docRef = if (existingId.isNullOrBlank()) {
+            val isCreate = existingId.isNullOrBlank()
+            val hasPerm = isCurrentUserAdmin() || if (isCreate) {
+                actorProfile?.canUploadContent == true
+            } else {
+                actorProfile?.canEditContent == true
+            }
+            check(hasPerm) { "You do not have permission to ${if (isCreate) "upload" else "edit"} content." }
+
+            val docRef = if (isCreate) {
                 db.collection("content").document()
             } else {
-                db.collection("content").document(existingId)
+                db.collection("content").document(existingId!!)
             }
-            if (existingId.isNullOrBlank()) {
+
+            val diffLines = buildContentDiff(
+                previous = if (isCreate) null else previousContent,
+                title = cleanTitle,
+                type = type,
+                posterUrl = cleanPoster,
+                bannerUrl = cleanBanner,
+                description = cleanDesc.take(3000),
+                releaseYear = releaseYear,
+                genre = cleanGenre,
+                duration = cleanDuration.take(50),
+                category = cleanCategory,
+                streamUrl = cleanStream,
+                downloadUrl = cleanDownload,
+                downloadLinks = cleanDownloadLinks,
+                featured = featured,
+                trending = trending,
+                popular = popular
+            )
+            val summary = if (isCreate) {
+                "Uploaded new ${ContentTypes.displayLabel(type)} in $cleanCategory"
+            } else if (diffLines.isEmpty()) {
+                "Saved ${ContentTypes.displayLabel(type)} (no field changes)"
+            } else {
+                "Updated ${diffLines.size} field${if (diffLines.size == 1) "" else "s"}"
+            }
+
+            val batch = db.batch()
+            if (isCreate) {
                 val payload = mapOf(
                     "title" to cleanTitle,
                     "type" to type,
@@ -365,7 +587,7 @@ class FlixoraRepository(
                     "releaseYear" to releaseYear,
                     "genre" to cleanGenre,
                     "duration" to cleanDuration.take(50),
-                    "category" to if (category in ContentCategories.ALL) category else ContentCategories.OTHER_CONTENT,
+                    "category" to cleanCategory,
                     "streamUrl" to cleanStream,
                     "downloadUrl" to cleanDownload,
                     "downloadLinks" to cleanDownloadLinks,
@@ -376,7 +598,7 @@ class FlixoraRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                docRef.set(payload).await()
+                batch.set(docRef, payload)
             } else {
                 val updates = mapOf(
                     "title" to cleanTitle,
@@ -387,7 +609,7 @@ class FlixoraRepository(
                     "releaseYear" to releaseYear,
                     "genre" to cleanGenre,
                     "duration" to cleanDuration.take(50),
-                    "category" to if (category in ContentCategories.ALL) category else ContentCategories.OTHER_CONTENT,
+                    "category" to cleanCategory,
                     "streamUrl" to cleanStream,
                     "downloadUrl" to cleanDownload,
                     "downloadLinks" to cleanDownloadLinks,
@@ -396,8 +618,20 @@ class FlixoraRepository(
                     "popular" to popular,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                docRef.update(updates).await()
+                batch.update(docRef, updates)
             }
+            appendAuditLog(
+                batch = batch,
+                actorUid = uid,
+                actorProfile = actorProfile,
+                action = if (isCreate) "upload" else "edit",
+                targetType = "content",
+                targetId = docRef.id,
+                targetTitle = cleanTitle,
+                summary = summary,
+                changes = diffLines
+            )
+            batch.commit().await()
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -408,10 +642,16 @@ class FlixoraRepository(
         }
     }
 
-    suspend fun deleteContent(contentId: String): Result<Unit> {
+    suspend fun deleteContent(
+        contentId: String,
+        targetTitle: String = "",
+        actorProfile: UserProfile? = null
+    ): Result<Unit> {
         return try {
-            requireUserId()
-            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
+            val uid = requireUserId()
+            check(isCurrentUserAdmin() || actorProfile?.canDeleteContent == true) {
+                "You do not have permission to delete content."
+            }
             // Clean up child seasons & episodes first in batches
             val seasonsSnap = db.collection("seasons").whereEqualTo("contentId", contentId).get().await()
             val episodesSnap = db.collection("episodes").whereEqualTo("contentId", contentId).get().await()
@@ -419,6 +659,17 @@ class FlixoraRepository(
             seasonsSnap.documents.forEach { batch.delete(it.reference) }
             episodesSnap.documents.forEach { batch.delete(it.reference) }
             batch.delete(db.collection("content").document(contentId))
+            appendAuditLog(
+                batch = batch,
+                actorUid = uid,
+                actorProfile = actorProfile,
+                action = "delete",
+                targetType = "content",
+                targetId = contentId,
+                targetTitle = targetTitle.ifBlank { contentId },
+                summary = "Deleted title (${seasonsSnap.size()} season${if (seasonsSnap.size() == 1) "" else "s"}, ${episodesSnap.size()} ep${if (episodesSnap.size() == 1) "" else "s"})",
+                changes = listOf("Removed title and linked seasons/episodes")
+            )
             batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -462,22 +713,45 @@ class FlixoraRepository(
         )
     }
 
-    suspend fun addSeason(contentId: String, seasonNumber: Long, seasonTitle: String = ""): Result<String> {
+    suspend fun addSeason(
+        contentId: String,
+        seasonNumber: Long,
+        seasonTitle: String = "",
+        parentTitle: String = "",
+        actorProfile: UserProfile? = null
+    ): Result<String> {
         if (seasonNumber !in 1L..200L) {
             return Result.failure(IllegalArgumentException("Season number must be between 1 and 200."))
         }
         return try {
-            requireUserId()
-            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
+            val uid = requireUserId()
+            check(isCurrentUserAdmin() || actorProfile?.canUploadContent == true) {
+                "You do not have permission to add seasons."
+            }
+            val label = seasonTitle.trim().ifBlank { "Season $seasonNumber" }.take(120)
             val docRef = db.collection("seasons").document()
-            docRef.set(
+            val batch = db.batch()
+            batch.set(
+                docRef,
                 mapOf(
                     "contentId" to contentId,
                     "seasonNumber" to seasonNumber,
-                    "seasonTitle" to seasonTitle.trim().ifBlank { "Season $seasonNumber" }.take(120),
+                    "seasonTitle" to label,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            appendAuditLog(
+                batch = batch,
+                actorUid = uid,
+                actorProfile = actorProfile,
+                action = "upload",
+                targetType = "season",
+                targetId = docRef.id,
+                targetTitle = if (parentTitle.isNotBlank()) "$parentTitle • $label" else label,
+                summary = "Added $label",
+                changes = listOf("Season #$seasonNumber created")
+            )
+            batch.commit().await()
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -487,14 +761,31 @@ class FlixoraRepository(
         }
     }
 
-    suspend fun deleteSeason(seasonId: String): Result<Unit> {
+    suspend fun deleteSeason(
+        seasonId: String,
+        targetTitle: String = "",
+        actorProfile: UserProfile? = null
+    ): Result<Unit> {
         return try {
-            requireUserId()
-            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
+            val uid = requireUserId()
+            check(isCurrentUserAdmin() || actorProfile?.canDeleteContent == true) {
+                "You do not have permission to delete seasons."
+            }
             val epSnap = db.collection("episodes").whereEqualTo("seasonId", seasonId).get().await()
             val batch = db.batch()
             epSnap.documents.forEach { batch.delete(it.reference) }
             batch.delete(db.collection("seasons").document(seasonId))
+            appendAuditLog(
+                batch = batch,
+                actorUid = uid,
+                actorProfile = actorProfile,
+                action = "delete",
+                targetType = "season",
+                targetId = seasonId,
+                targetTitle = targetTitle.ifBlank { "Season" },
+                summary = "Deleted season (${epSnap.size()} ep${if (epSnap.size() == 1) "" else "s"})",
+                changes = listOf("Removed season and linked episodes")
+            )
             batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -517,7 +808,10 @@ class FlixoraRepository(
         streamUrl: String,
         downloadUrl: String,
         downloadLinks: Map<String, String> = emptyMap(),
-        duration: String
+        duration: String,
+        parentTitle: String = "",
+        actorProfile: UserProfile? = null,
+        previousEpisode: Episode? = null
     ): Result<String> {
         val cleanTitle = episodeTitle.trim()
         val cleanStream = streamUrl.trim()
@@ -544,10 +838,16 @@ class FlixoraRepository(
         }
 
         return try {
-            requireUserId()
-            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
+            val uid = requireUserId()
+            val isCreate = existingId.isNullOrBlank()
+            val hasPerm = isCurrentUserAdmin() || if (isCreate) {
+                actorProfile?.canUploadContent == true
+            } else {
+                actorProfile?.canEditContent == true
+            }
+            check(hasPerm) { "You do not have permission to ${if (isCreate) "upload" else "edit"} episodes." }
 
-            // Auto-create season doc if admin typed a season number with no existing seasonId
+            // Auto-create season doc if user typed a season number with no existing seasonId
             var resolvedSeasonId = seasonId
             if (resolvedSeasonId.isBlank()) {
                 val existingSeason = db.collection("seasons")
@@ -568,13 +868,41 @@ class FlixoraRepository(
                 }
             }
 
-            val docRef = if (existingId.isNullOrBlank()) {
+            val docRef = if (isCreate) {
                 db.collection("episodes").document()
             } else {
-                db.collection("episodes").document(existingId)
+                db.collection("episodes").document(existingId!!)
             }
-            if (existingId.isNullOrBlank()) {
-                docRef.set(
+
+            val diffLines = buildEpisodeDiff(
+                previous = if (isCreate) null else previousEpisode,
+                seasonNumber = seasonNumber,
+                episodeNumber = episodeNumber,
+                episodeTitle = cleanTitle,
+                episodePoster = cleanPoster,
+                episodeDescription = cleanDesc.take(2000),
+                streamUrl = cleanStream,
+                downloadUrl = cleanDownload,
+                downloadLinks = cleanDownloadLinks,
+                duration = cleanDuration.take(50)
+            )
+            val fullEpTitle = if (parentTitle.isNotBlank()) {
+                "$parentTitle • S$seasonNumber E$episodeNumber: $cleanTitle"
+            } else {
+                "S$seasonNumber E$episodeNumber: $cleanTitle"
+            }
+            val summary = if (isCreate) {
+                "Uploaded episode S$seasonNumber E$episodeNumber"
+            } else if (diffLines.isEmpty()) {
+                "Saved episode (no field changes)"
+            } else {
+                "Updated ${diffLines.size} field${if (diffLines.size == 1) "" else "s"}"
+            }
+
+            val batch = db.batch()
+            if (isCreate) {
+                batch.set(
+                    docRef,
                     mapOf(
                         "contentId" to contentId,
                         "seasonId" to resolvedSeasonId,
@@ -590,9 +918,10 @@ class FlixoraRepository(
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
             } else {
-                docRef.update(
+                batch.update(
+                    docRef,
                     mapOf(
                         "seasonId" to resolvedSeasonId,
                         "seasonNumber" to seasonNumber,
@@ -606,8 +935,20 @@ class FlixoraRepository(
                         "duration" to cleanDuration.take(50),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
             }
+            appendAuditLog(
+                batch = batch,
+                actorUid = uid,
+                actorProfile = actorProfile,
+                action = if (isCreate) "upload" else "edit",
+                targetType = "episode",
+                targetId = docRef.id,
+                targetTitle = fullEpTitle,
+                summary = summary,
+                changes = diffLines
+            )
+            batch.commit().await()
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -618,11 +959,30 @@ class FlixoraRepository(
         }
     }
 
-    suspend fun deleteEpisode(episodeId: String): Result<Unit> {
+    suspend fun deleteEpisode(
+        episodeId: String,
+        targetTitle: String = "",
+        actorProfile: UserProfile? = null
+    ): Result<Unit> {
         return try {
-            requireUserId()
-            check(isCurrentUserAdmin()) { "You do not have permission for this action." }
-            db.collection("episodes").document(episodeId).delete().await()
+            val uid = requireUserId()
+            check(isCurrentUserAdmin() || actorProfile?.canDeleteContent == true) {
+                "You do not have permission to delete episodes."
+            }
+            val batch = db.batch()
+            batch.delete(db.collection("episodes").document(episodeId))
+            appendAuditLog(
+                batch = batch,
+                actorUid = uid,
+                actorProfile = actorProfile,
+                action = "delete",
+                targetType = "episode",
+                targetId = episodeId,
+                targetTitle = targetTitle.ifBlank { episodeId },
+                summary = "Deleted episode",
+                changes = listOf("Removed episode from catalog")
+            )
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

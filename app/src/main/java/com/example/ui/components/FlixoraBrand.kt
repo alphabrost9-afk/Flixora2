@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -81,6 +82,7 @@ import com.example.ui.theme.FlixoraSurfaceElevated
 import com.example.ui.theme.FlixoraTextMuted
 import com.example.ui.theme.FlixoraTextPrimary
 import com.example.ui.theme.FlixoraTextSecondary
+import com.example.ui.theme.FlixoraVerifiedBlue
 import com.example.ui.theme.FlixoraViolet
 import com.example.ui.theme.SpaceGroteskFontFamily
 
@@ -162,6 +164,19 @@ fun DeveloperCredit(modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center
         )
     }
+}
+
+@Composable
+fun VerifiedBlueTick(
+    modifier: Modifier = Modifier,
+    size: Dp = 15.dp
+) {
+    Icon(
+        imageVector = Icons.Rounded.Verified,
+        contentDescription = "Verified editor",
+        tint = FlixoraVerifiedBlue,
+        modifier = modifier.size(size)
+    )
 }
 
 @Composable

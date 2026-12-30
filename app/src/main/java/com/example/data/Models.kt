@@ -3,6 +3,7 @@ package com.example.data
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
@@ -103,9 +104,26 @@ data class UserProfile(
     val telegramLink: String = "",
     val blocked: Boolean = false,
     val role: String = "user",
+    val canUploadContent: Boolean = false,
+    val canEditContent: Boolean = false,
+    val canDeleteContent: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    @get:Exclude
+    val hasContentAccess: Boolean
+        get() = canUploadContent || canEditContent || canDeleteContent
+
+    @get:Exclude
+    val permissionSummary: String
+        get() {
+            val perms = mutableListOf<String>()
+            if (canUploadContent) perms.add("Upload")
+            if (canEditContent) perms.add("Edit")
+            if (canDeleteContent) perms.add("Delete")
+            return perms.joinToString(" • ")
+        }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -256,5 +274,23 @@ data class GroupMessage(
     val senderAvatar: String = "",
     val senderRole: String = "user",
     val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ContentAuditLog(
+    @DocumentId val logId: String = "",
+    val actorUid: String = "",
+    val actorName: String = "",
+    val actorUsername: String = "",
+    val actorAvatar: String = "",
+    val actorRole: String = "editor",
+    val action: String = "edit",
+    val targetType: String = "content",
+    val targetId: String = "",
+    val targetTitle: String = "",
+    val summary: String = "",
+    val changes: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null
 )

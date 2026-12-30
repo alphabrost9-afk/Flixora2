@@ -68,6 +68,37 @@ service cloud.firestore {
               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == false);
     }
 
+    function myProfileData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasContentPerm(field) {
+      return isSignedIn() &&
+             isNotBlocked() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             (field in myProfileData()) &&
+             myProfileData()[field] == true;
+    }
+
+    function canUploadContent() {
+      return isAdmin() || hasContentPerm('canUploadContent');
+    }
+
+    function canEditContent() {
+      return isAdmin() || hasContentPerm('canEditContent');
+    }
+
+    function canDeleteContent() {
+      return isAdmin() || hasContentPerm('canDeleteContent');
+    }
+
+    function canManageAnyContent() {
+      return isAdmin() ||
+             hasContentPerm('canUploadContent') ||
+             hasContentPerm('canEditContent') ||
+             hasContentPerm('canDeleteContent');
+    }
+
     function isValidCategory(cat) {
       return cat in [
         'Movies',
@@ -99,6 +130,9 @@ service cloud.firestore {
              (!('telegramLink' in data) || isValidUrl(data.telegramLink)) &&
              data.blocked is bool &&
              data.role in ['user', 'admin'] &&
+             (!('canUploadContent' in data) || data.canUploadContent is bool) &&
+             (!('canEditContent' in data) || data.canEditContent is bool) &&
+             (!('canDeleteContent' in data) || data.canDeleteContent is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -249,8 +283,11 @@ service cloud.firestore {
                        incoming().uid == uid &&
                        incoming().blocked == false &&
                        (incoming().role == 'user' || isAdmin()) &&
+                       ((!('canUploadContent' in incoming()) || incoming().canUploadContent == false) || isAdmin()) &&
+                       ((!('canEditContent' in incoming()) || incoming().canEditContent == false) || isAdmin()) &&
+                       ((!('canDeleteContent' in incoming()) || incoming().canDeleteContent == false) || isAdmin()) &&
                        incoming().keys().hasAll(['uid', 'fullName', 'username', 'usernameLower', 'blocked', 'role', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'fullName', 'username', 'usernameLower', 'profilePic', 'bio', 'instagramLink', 'telegramLink', 'blocked', 'role', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['uid', 'fullName', 'username', 'usernameLower', 'profilePic', 'bio', 'instagramLink', 'telegramLink', 'blocked', 'role', 'canUploadContent', 'canEditContent', 'canDeleteContent', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() &&
                        isValidId(uid) &&
@@ -260,7 +297,7 @@ service cloud.firestore {
                        (
                          (
                            isAdmin() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'usernameLower', 'profilePic', 'bio', 'instagramLink', 'telegramLink', 'blocked', 'role', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'usernameLower', 'profilePic', 'bio', 'instagramLink', 'telegramLink', 'blocked', 'role', 'canUploadContent', 'canEditContent', 'canDeleteContent', 'updatedAt'])
                          ) ||
                          (
                            request.auth.uid == uid &&
@@ -347,7 +384,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(contentId) &&
                        isValidMediaContent(incoming()) &&
-                       isAdmin() &&
+                       canUploadContent() &&
                        incoming().createdBy == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'type', 'posterUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'createdBy', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['title', 'type', 'posterUrl', 'bannerUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'downloadLinks', 'featured', 'trending', 'popular', 'createdBy', 'createdAt', 'updatedAt']);
@@ -355,12 +392,12 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(contentId) &&
                        isValidMediaContent(incoming()) &&
-                       isAdmin() &&
+                       canEditContent() &&
                        incoming().createdBy == existing().createdBy &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'posterUrl', 'bannerUrl', 'description', 'releaseYear', 'genre', 'duration', 'category', 'streamUrl', 'downloadUrl', 'downloadLinks', 'featured', 'trending', 'popular', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(contentId);
+      allow delete: if canDeleteContent() && isValidId(contentId);
     }
 
     // --- Collection: seasons/{seasonId} ---
@@ -371,7 +408,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(seasonId) &&
                        isValidSeason(incoming()) &&
-                       isAdmin() &&
+                       canUploadContent() &&
                        incoming().keys().hasAll(['contentId', 'seasonNumber', 'createdAt']) &&
                        incoming().keys().hasOnly(['contentId', 'seasonNumber', 'seasonTitle', 'createdAt']) &&
                        exists(/databases/$(database)/documents/content/$(incoming().contentId));
@@ -379,12 +416,12 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(seasonId) &&
                        isValidSeason(incoming()) &&
-                       isAdmin() &&
+                       canEditContent() &&
                        incoming().contentId == existing().contentId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['seasonNumber', 'seasonTitle']);
 
-      allow delete: if isAdmin() && isValidId(seasonId);
+      allow delete: if canDeleteContent() && isValidId(seasonId);
     }
 
     // --- Collection: episodes/{episodeId} ---
@@ -395,7 +432,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(episodeId) &&
                        isValidEpisode(incoming()) &&
-                       isAdmin() &&
+                       canUploadContent() &&
                        incoming().keys().hasAll(['contentId', 'seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'streamUrl', 'downloadUrl', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['contentId', 'seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'episodePoster', 'episodeDescription', 'streamUrl', 'downloadUrl', 'downloadLinks', 'duration', 'createdAt', 'updatedAt']) &&
                        exists(/databases/$(database)/documents/content/$(incoming().contentId));
@@ -403,12 +440,12 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(episodeId) &&
                        isValidEpisode(incoming()) &&
-                       isAdmin() &&
+                       canEditContent() &&
                        incoming().contentId == existing().contentId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['seasonId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'episodePoster', 'episodeDescription', 'streamUrl', 'downloadUrl', 'downloadLinks', 'duration', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(episodeId);
+      allow delete: if canDeleteContent() && isValidId(episodeId);
     }
 
     // --- Document: settings/social ---
@@ -518,6 +555,42 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(messageId) &&
                          (existing().senderId == request.auth.uid || isAdmin());
       }
+    }
+
+    // --- Collection: contentAuditLogs/{logId} (Immutable; Owner read-only) ---
+    function isValidAuditLog(data) {
+      return isValidId(data.actorUid) &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+             data.actorUsername is string && data.actorUsername.size() <= 40 &&
+             (!('actorAvatar' in data) || isValidAvatar(data.actorAvatar)) &&
+             data.actorRole in ['owner', 'editor'] &&
+             data.action in ['upload', 'edit', 'delete'] &&
+             data.targetType in ['content', 'season', 'episode'] &&
+             isValidId(data.targetId) &&
+             data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 180 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+             (!('changes' in data) || (data.changes is list && data.changes.size() <= 20)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /contentAuditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       canManageAnyContent() &&
+                       isValidAuditLog(incoming()) &&
+                       incoming().actorUid == request.auth.uid &&
+                       (incoming().actorRole == 'editor' || isAdmin()) &&
+                       ((incoming().action == 'upload' && canUploadContent()) ||
+                        (incoming().action == 'edit' && canEditContent()) ||
+                        (incoming().action == 'delete' && canDeleteContent())) &&
+                       incoming().keys().hasAll(['actorUid', 'actorName', 'actorUsername', 'actorRole', 'action', 'targetType', 'targetId', 'targetTitle', 'summary', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorName', 'actorUsername', 'actorAvatar', 'actorRole', 'action', 'targetType', 'targetId', 'targetTitle', 'summary', 'changes', 'createdAt']);
+
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }

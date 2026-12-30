@@ -15,6 +15,9 @@
         "telegramLink": { "type": "string", "description": "Member Telegram profile URL (optional)." },
         "blocked": { "type": "boolean", "description": "Whether member is blocked by Admin." },
         "role": { "type": "string", "enum": ["user", "admin"], "description": "Display role managed by Admin." },
+        "canUploadContent": { "type": "boolean", "description": "Granted exclusively by hbpoint9@gmail.com to upload movies, anime, series & episodes." },
+        "canEditContent": { "type": "boolean", "description": "Granted exclusively by hbpoint9@gmail.com to edit catalog content & episodes." },
+        "canDeleteContent": { "type": "boolean", "description": "Granted exclusively by hbpoint9@gmail.com to delete catalog content & episodes." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of registration (FieldValue.serverTimestamp())." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update (FieldValue.serverTimestamp())." }
       },
@@ -212,6 +215,26 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
       },
       "required": ["senderId", "senderName", "senderUsername", "senderRole", "text", "createdAt"]
+    },
+    "ContentAuditLog": {
+      "title": "ContentAuditLog",
+      "description": "Immutable change history log for content, season, and episode uploads, edits, and deletes. Readable exclusively by hbpoint9@gmail.com.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "description": "Firebase Auth UID of the member making the change." },
+        "actorName": { "type": "string", "description": "Display name snapshot." },
+        "actorUsername": { "type": "string", "description": "Username snapshot." },
+        "actorAvatar": { "type": "string", "description": "Avatar URL or data URI snapshot (optional)." },
+        "actorRole": { "type": "string", "enum": ["owner", "editor"], "description": "Role of the actor." },
+        "action": { "type": "string", "enum": ["upload", "edit", "delete"], "description": "Action type performed." },
+        "targetType": { "type": "string", "enum": ["content", "season", "episode"], "description": "Target entity type." },
+        "targetId": { "type": "string", "description": "Target Firestore document ID." },
+        "targetTitle": { "type": "string", "description": "Human-readable target title." },
+        "summary": { "type": "string", "description": "Short summary of the change." },
+        "changes": { "type": "array", "items": { "type": "string" }, "description": "Up to 20 human-readable field diff lines." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["actorUid", "actorName", "actorUsername", "actorRole", "action", "targetType", "targetId", "targetTitle", "summary", "createdAt"]
     }
   },
   "firestore": {
@@ -262,6 +285,10 @@
     "/communityGroup/main/messages/{messageId}": {
       "schema": { "$ref": "#/entities/GroupMessage" },
       "description": "Shared community group chat messages."
+    },
+    "/contentAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ContentAuditLog" },
+      "description": "Immutable content change logs readable strictly by hbpoint9@gmail.com."
     }
   }
 }

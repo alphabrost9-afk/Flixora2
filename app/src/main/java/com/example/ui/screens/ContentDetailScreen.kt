@@ -95,6 +95,7 @@ fun ContentDetailScreen(
     seasons: List<Season>,
     episodes: List<Episode>,
     viewModel: FlixoraViewModel,
+    canManageContent: Boolean = false,
     onBackClick: () -> Unit,
     onPlayStream: (ActivePlayback) -> Unit,
     onAdminManageClick: (MediaContent) -> Unit
@@ -195,7 +196,7 @@ fun ContentDetailScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = FlixoraTextPrimary)
                     }
-                    if (viewModel.isAdmin) {
+                    if (viewModel.isAdmin || canManageContent) {
                         IconButton(
                             onClick = { onAdminManageClick(content) },
                             modifier = Modifier

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ADMIN_EMAIL
 import com.example.data.BlockedUser
 import com.example.data.CommunityGroup
+import com.example.data.ContentAuditLog
 import com.example.data.DirectChat
 import com.example.data.DirectMessage
 import com.example.data.DownloadStatus
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -159,6 +161,19 @@ class FlixoraViewModel(
             emit(UiState.Error(friendlyError(root)))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    val auditLogsState: StateFlow<UiState<List<ContentAuditLog>>> = (
+        if (isAdmin) {
+            repository.observeContentAuditLogs()
+                .map<List<ContentAuditLog>, UiState<List<ContentAuditLog>>> { UiState.Success(it) }
+                .catch { error ->
+                    val root = extractFirestoreRootError(error) ?: throw error
+                    emit(UiState.Error(friendlyError(root)))
+                }
+        } else {
+            flowOf<UiState<List<ContentAuditLog>>>(UiState.Success(emptyList()))
+        }
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), if (isAdmin) UiState.Loading else UiState.Success(emptyList()))
 
     fun observeDirectMessages(otherUid: String) = repository.observeDirectMessages(currentUserId, otherUid)
         .map<List<DirectMessage>, UiState<List<DirectMessage>>> { UiState.Success(it) }
@@ -333,7 +348,32 @@ class FlixoraViewModel(
         }
     }
 
-    // --- Admin Content Management ---
+    fun updateMemberContentPermissions(
+        targetUid: String,
+        username: String,
+        canUpload: Boolean,
+        canEdit: Boolean,
+        canDelete: Boolean
+    ) {
+        if (!isAdmin) {
+            emitMessage("Only the authorized owner can manage content access.")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.updateMemberContentPermissions(targetUid, canUpload, canEdit, canDelete)
+            _isBusy.value = false
+            res.onSuccess {
+                val hasAny = canUpload || canEdit || canDelete
+                emitMessage(
+                    if (hasAny) "Updated permissions for @$username."
+                    else "Removed content access for @$username."
+                )
+            }.onFailure { emitMessage(friendlyError(it)) }
+        }
+    }
+
+    // --- Content Management (Owner or Delegated Verified Editor) ---
     fun saveContent(
         existingId: String?,
         title: String,
@@ -351,35 +391,63 @@ class FlixoraViewModel(
         featured: Boolean,
         trending: Boolean,
         popular: Boolean,
+        actorProfile: UserProfile? = null,
+        previousContent: MediaContent? = null,
         onSuccess: (String) -> Unit = {}
     ) {
-        if (!isAdmin) {
-            emitMessage("You do not have permission for this action.")
+        val isCreate = existingId.isNullOrBlank()
+        val allowed = isAdmin || if (isCreate) {
+            actorProfile?.canUploadContent == true
+        } else {
+            actorProfile?.canEditContent == true
+        }
+        if (!allowed) {
+            emitMessage("You do not have permission to ${if (isCreate) "upload" else "edit"} content.")
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
             val res = repository.saveContent(
-                existingId, title, type, posterUrl, bannerUrl, description,
-                releaseYear, genre, duration, category, streamUrl, downloadUrl,
-                downloadLinks, featured, trending, popular
+                existingId = existingId,
+                title = title,
+                type = type,
+                posterUrl = posterUrl,
+                bannerUrl = bannerUrl,
+                description = description,
+                releaseYear = releaseYear,
+                genre = genre,
+                duration = duration,
+                category = category,
+                streamUrl = streamUrl,
+                downloadUrl = downloadUrl,
+                downloadLinks = downloadLinks,
+                featured = featured,
+                trending = trending,
+                popular = popular,
+                actorProfile = actorProfile,
+                previousContent = previousContent
             )
             _isBusy.value = false
             res.onSuccess { id ->
-                emitMessage(if (existingId.isNullOrBlank()) "Content published!" else "Content updated!")
+                emitMessage(if (isCreate) "Content published!" else "Content updated!")
                 onSuccess(id)
             }.onFailure { emitMessage(friendlyError(it)) }
         }
     }
 
-    fun deleteContent(contentId: String, onSuccess: () -> Unit = {}) {
-        if (!isAdmin) {
-            emitMessage("You do not have permission for this action.")
+    fun deleteContent(
+        contentId: String,
+        targetTitle: String = "",
+        actorProfile: UserProfile? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (!isAdmin && actorProfile?.canDeleteContent != true) {
+            emitMessage("You do not have permission to delete content.")
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.deleteContent(contentId)
+            val res = repository.deleteContent(contentId, targetTitle, actorProfile)
             _isBusy.value = false
             res.onSuccess {
                 emitMessage("Content deleted.")
@@ -388,15 +456,22 @@ class FlixoraViewModel(
         }
     }
 
-    // --- Admin Seasons & Episodes Management ---
-    fun addSeason(contentId: String, seasonNumber: Long, seasonTitle: String = "", onSuccess: () -> Unit = {}) {
-        if (!isAdmin) {
-            emitMessage("You do not have permission for this action.")
+    // --- Seasons & Episodes Management (Owner or Delegated Verified Editor) ---
+    fun addSeason(
+        contentId: String,
+        seasonNumber: Long,
+        seasonTitle: String = "",
+        parentTitle: String = "",
+        actorProfile: UserProfile? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (!isAdmin && actorProfile?.canUploadContent != true) {
+            emitMessage("You do not have permission to add seasons.")
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.addSeason(contentId, seasonNumber, seasonTitle)
+            val res = repository.addSeason(contentId, seasonNumber, seasonTitle, parentTitle, actorProfile)
             _isBusy.value = false
             res.onSuccess {
                 emitMessage("Season $seasonNumber added.")
@@ -405,14 +480,18 @@ class FlixoraViewModel(
         }
     }
 
-    fun deleteSeason(seasonId: String) {
-        if (!isAdmin) {
-            emitMessage("You do not have permission for this action.")
+    fun deleteSeason(
+        seasonId: String,
+        targetTitle: String = "",
+        actorProfile: UserProfile? = null
+    ) {
+        if (!isAdmin && actorProfile?.canDeleteContent != true) {
+            emitMessage("You do not have permission to delete seasons.")
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.deleteSeason(seasonId)
+            val res = repository.deleteSeason(seasonId, targetTitle, actorProfile)
             _isBusy.value = false
             res.onSuccess { emitMessage("Season removed.") }
                 .onFailure { emitMessage(friendlyError(it)) }
@@ -432,35 +511,60 @@ class FlixoraViewModel(
         downloadUrl: String,
         downloadLinks: Map<String, String> = emptyMap(),
         duration: String,
+        parentTitle: String = "",
+        actorProfile: UserProfile? = null,
+        previousEpisode: Episode? = null,
         onSuccess: () -> Unit = {}
     ) {
-        if (!isAdmin) {
-            emitMessage("You do not have permission for this action.")
+        val isCreate = existingId.isNullOrBlank()
+        val allowed = isAdmin || if (isCreate) {
+            actorProfile?.canUploadContent == true
+        } else {
+            actorProfile?.canEditContent == true
+        }
+        if (!allowed) {
+            emitMessage("You do not have permission to ${if (isCreate) "upload" else "edit"} episodes.")
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
             val res = repository.saveEpisode(
-                existingId, contentId, seasonId, seasonNumber, episodeNumber,
-                episodeTitle, episodePoster, episodeDescription, streamUrl, downloadUrl,
-                downloadLinks, duration
+                existingId = existingId,
+                contentId = contentId,
+                seasonId = seasonId,
+                seasonNumber = seasonNumber,
+                episodeNumber = episodeNumber,
+                episodeTitle = episodeTitle,
+                episodePoster = episodePoster,
+                episodeDescription = episodeDescription,
+                streamUrl = streamUrl,
+                downloadUrl = downloadUrl,
+                downloadLinks = downloadLinks,
+                duration = duration,
+                parentTitle = parentTitle,
+                actorProfile = actorProfile,
+                previousEpisode = previousEpisode
             )
             _isBusy.value = false
             res.onSuccess {
-                emitMessage(if (existingId.isNullOrBlank()) "Episode $episodeNumber saved!" else "Episode updated!")
+                emitMessage(if (isCreate) "Episode $episodeNumber saved!" else "Episode updated!")
                 onSuccess()
             }.onFailure { emitMessage(friendlyError(it)) }
         }
     }
 
-    fun deleteEpisode(episodeId: String) {
-        if (!isAdmin) {
-            emitMessage("You do not have permission for this action.")
+    fun deleteEpisode(
+        episodeId: String,
+        targetTitle: String = "",
+        actorProfile: UserProfile? = null
+    ) {
+        if (!isAdmin && actorProfile?.canDeleteContent != true) {
+            emitMessage("You do not have permission to delete episodes.")
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.deleteEpisode(episodeId)
+            val res = repository.deleteEpisode(episodeId, targetTitle, actorProfile)
             _isBusy.value = false
             res.onSuccess { emitMessage("Episode deleted.") }
                 .onFailure { emitMessage(friendlyError(it)) }

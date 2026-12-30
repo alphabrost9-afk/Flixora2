@@ -560,3 +560,156 @@ test("Community group allows all members to chat; only verified Leader moderates
     adminDb.collection("communityGroup").doc("main").collection("messages").doc("gmsg_1").delete()
   );
 });
+
+test("Only hbpoint9@gmail.com can grant content permissions; delegated editors log immutable audit entries", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = aliceContext().firestore();
+  const bobDb = bobContext().firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Alice creates her regular member profile
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      fullName: "Alice Editor",
+      username: "alice_ed",
+      usernameLower: "alice_ed",
+      blocked: false,
+      role: "user",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice CANNOT grant herself content permissions, nor can Bob
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      canUploadContent: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).update({
+      canEditContent: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Owner grants Alice upload + edit (NOT delete)
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      canUploadContent: true,
+      canEditContent: true,
+      canDeleteContent: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  const movieData = {
+    title: "Neon Horizon",
+    type: "movie",
+    posterUrl: "https://example.com/neon.jpg",
+    description: "Sci-fi adventure",
+    releaseYear: 2025,
+    genre: "Sci-Fi",
+    duration: "2h 05m",
+    category: "Hollywood",
+    streamUrl: "https://example.com/neon.m3u8",
+    downloadUrl: "https://example.com/neon.mp4",
+    featured: false,
+    trending: true,
+    popular: true,
+    createdBy: ALICE_UID,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Alice CAN upload and edit content
+  await assertSucceeds(aliceDb.collection("content").doc("neon_1").set(movieData));
+  await assertSucceeds(
+    aliceDb.collection("content").doc("neon_1").update({
+      title: "Neon Horizon Extended",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Alice CANNOT delete content (delete permission was not granted)
+  await assertFails(aliceDb.collection("content").doc("neon_1").delete());
+
+  // Alice CANNOT touch social links or block members
+  await assertFails(
+    aliceDb.collection("settings").doc("social").set({
+      instagramLink: "https://instagram.com/hack",
+      telegramLink: "https://t.me/hack",
+      updatedAt: now,
+    })
+  );
+
+  // Alice CAN create her own 'edit' audit log as role='editor', CANNOT spoof 'owner' or log 'delete'
+  await assertSucceeds(
+    aliceDb.collection("contentAuditLogs").doc("log_1").set({
+      actorUid: ALICE_UID,
+      actorName: "Alice Editor",
+      actorUsername: "alice_ed",
+      actorRole: "editor",
+      action: "edit",
+      targetType: "content",
+      targetId: "neon_1",
+      targetTitle: "Neon Horizon Extended",
+      summary: "Updated Title",
+      changes: ["Title: \"Neon Horizon\" → \"Neon Horizon Extended\""],
+      createdAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("contentAuditLogs").doc("log_spoof").set({
+      actorUid: ALICE_UID,
+      actorName: "Alice Editor",
+      actorUsername: "alice_ed",
+      actorRole: "owner",
+      action: "edit",
+      targetType: "content",
+      targetId: "neon_1",
+      targetTitle: "Neon Horizon",
+      summary: "Spoof",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("contentAuditLogs").doc("log_del").set({
+      actorUid: ALICE_UID,
+      actorName: "Alice Editor",
+      actorUsername: "alice_ed",
+      actorRole: "editor",
+      action: "delete",
+      targetType: "content",
+      targetId: "neon_1",
+      targetTitle: "Neon Horizon",
+      summary: "Fake delete",
+      createdAt: now,
+    })
+  );
+
+  // Only Owner can read audit logs; logs are immutable
+  await assertFails(aliceDb.collection("contentAuditLogs").get());
+  await assertFails(bobDb.collection("contentAuditLogs").doc("log_1").get());
+  await assertSucceeds(adminDb.collection("contentAuditLogs").get());
+  await assertFails(
+    adminDb.collection("contentAuditLogs").doc("log_1").update({ summary: "Tampered" })
+  );
+  await assertFails(adminDb.collection("contentAuditLogs").doc("log_1").delete());
+
+  // If Owner blocks Alice, her delegated edit access is instantly revoked
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      blocked: true,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("content").doc("neon_1").update({
+      title: "Blocked edit",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});

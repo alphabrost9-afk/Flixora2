@@ -77,6 +77,7 @@ import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.ui.components.FlixoraAvatar
 import com.example.ui.components.FlixoraGradientButton
+import com.example.ui.components.VerifiedBlueTick
 import com.example.ui.theme.FlixoraBg
 import com.example.ui.theme.FlixoraBorder
 import com.example.ui.theme.FlixoraCyan
@@ -435,13 +436,16 @@ private fun MembersDirectoryTab(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
+                                if (member.hasContentAccess) {
+                                    VerifiedBlueTick(size = 15.dp)
+                                }
                                 if (isLeader) {
                                     LeaderBadge()
                                 }
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = "@${member.username}",
@@ -450,6 +454,9 @@ private fun MembersDirectoryTab(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (member.hasContentAccess) {
+                                    VerifiedBlueTick(size = 13.dp)
+                                }
                                 if (isBlocked) {
                                     Text(
                                         text = "• Blocked",
@@ -656,13 +663,15 @@ private fun CommunityGroupTab(
                                         )
                                     }
                                 } else {
+                                    val senderProfile = allMembers.firstOrNull { it.uid == msg.senderId || it.docId == msg.senderId }
                                     GroupMessageBubble(
                                         message = msg,
                                         isMine = isMine,
                                         isFromLeader = isMsgFromLeader,
+                                        isVerifiedEditor = senderProfile?.hasContentAccess == true,
                                         canDelete = isMine || isLeader,
                                         onSenderClick = {
-                                            allMembers.firstOrNull { it.uid == msg.senderId }?.let(onMemberClick)
+                                            senderProfile?.let(onMemberClick)
                                         },
                                         onDeleteClick = { pendingDeleteMsgId = msg.messageId }
                                     )
@@ -732,6 +741,7 @@ private fun GroupMessageBubble(
     message: GroupMessage,
     isMine: Boolean,
     isFromLeader: Boolean,
+    isVerifiedEditor: Boolean,
     canDelete: Boolean,
     onSenderClick: () -> Unit,
     onDeleteClick: () -> Unit
@@ -791,6 +801,9 @@ private fun GroupMessageBubble(
                     color = if (isFromLeader) FlixoraCyanLight else FlixoraPurpleLight,
                     modifier = Modifier.clickable(enabled = !isMine, onClick = onSenderClick)
                 )
+                if (isVerifiedEditor) {
+                    VerifiedBlueTick(size = 13.dp)
+                }
                 if (isFromLeader) {
                     LeaderBadge()
                 }
@@ -884,7 +897,7 @@ private fun DirectChatsListTab(
             ) {
                 FlixoraAvatar(otherMember.profilePic, otherMember.fullName, size = 48.dp, showRing = otherMember.role == "admin")
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             text = otherMember.fullName,
                             style = MaterialTheme.typography.titleSmall,
@@ -893,6 +906,7 @@ private fun DirectChatsListTab(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (otherMember.hasContentAccess) VerifiedBlueTick(size = 14.dp)
                         if (otherMember.role == "admin") LeaderBadge()
                     }
                     Text(

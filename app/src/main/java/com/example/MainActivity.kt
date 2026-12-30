@@ -255,11 +255,12 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                             onClose = { viewModel.stopPlayback() }
                         )
                     }
-                    // Admin Panel Overlay (verified hbpoint9@gmail.com only)
+                    // Studio Hub Overlay (owner hbpoint9@gmail.com or delegated verified editor)
                     showAdminPanel -> {
                         BackHandler { showAdminPanel = false; adminManageTarget = null }
                         AdminPanelScreen(
                             viewModel = viewModel,
+                            myProfile = myProfile,
                             members = allMembers,
                             contentList = allContent,
                             seasons = allSeasons,
@@ -276,9 +277,11 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                     // Active 1-to-1 Direct Chat Overlay
                     activeChatMember != null -> {
                         BackHandler { activeChatMember = null }
+                        val targetUid = activeChatMember!!.uid.ifBlank { activeChatMember!!.docId }
+                        val liveChatMember = allMembers.firstOrNull { (it.uid.ifBlank { it.docId }) == targetUid } ?: activeChatMember!!
                         DirectChatScreen(
                             myProfile = myProfile,
-                            otherMember = activeChatMember!!,
+                            otherMember = liveChatMember,
                             viewModel = viewModel,
                             onOpenProfile = { member ->
                                 activeChatMember = null
@@ -308,9 +311,11 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                     // Viewing another member's profile
                     viewedMemberProfile != null -> {
                         BackHandler { viewedMemberProfile = null }
+                        val targetUid = viewedMemberProfile!!.uid.ifBlank { viewedMemberProfile!!.docId }
+                        val liveViewedProfile = allMembers.firstOrNull { (it.uid.ifBlank { it.docId }) == targetUid } ?: viewedMemberProfile!!
                         ProfileScreen(
-                            profile = viewedMemberProfile!!,
-                            isOwnProfile = viewedMemberProfile!!.uid == myProfile.uid,
+                            profile = liveViewedProfile,
+                            isOwnProfile = liveViewedProfile.uid == myProfile.uid,
                             socialSettings = socialSettings,
                             allMembers = allMembers,
                             viewModel = viewModel,
@@ -341,6 +346,7 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                             seasons = allSeasons,
                             episodes = allEpisodes,
                             viewModel = viewModel,
+                            canManageContent = myProfile.hasContentAccess,
                             onBackClick = { selectedContentId = null },
                             onPlayStream = { viewModel.startPlayback(it) },
                             onAdminManageClick = { target ->
@@ -378,7 +384,7 @@ private fun AuthenticatedFlixoraShell(user: FirebaseUser) {
                                         contentState = contentState,
                                         watchProgress = watchProgress,
                                         userProfile = myProfile,
-                                        isAdmin = viewModel.isAdmin,
+                                        isAdmin = viewModel.isAdmin || myProfile.hasContentAccess,
                                         onSearchClick = { currentTab = FlixoraTab.SEARCH },
                                         onCommunityClick = {
                                             communityInitialTab = CommunityTab.GROUP

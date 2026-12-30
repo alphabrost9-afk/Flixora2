@@ -56,6 +56,7 @@ import com.example.data.DirectMessage
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.ui.components.FlixoraAvatar
+import com.example.ui.components.VerifiedBlueTick
 import com.example.ui.theme.FlixoraBg
 import com.example.ui.theme.FlixoraBorder
 import com.example.ui.theme.FlixoraCyan
@@ -138,7 +139,7 @@ fun DirectChatScreen(
             ) {
                 FlixoraAvatar(otherMember.profilePic, otherMember.fullName, size = 40.dp, showRing = otherMember.role == "admin")
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             text = otherMember.fullName,
                             style = MaterialTheme.typography.titleSmall,
@@ -147,13 +148,17 @@ fun DirectChatScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (otherMember.hasContentAccess) VerifiedBlueTick(size = 15.dp)
                         if (otherMember.role == "admin") LeaderBadge()
                     }
-                    Text(
-                        text = "@${otherMember.username}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FlixoraCyanLight
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "@${otherMember.username}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FlixoraCyanLight
+                        )
+                        if (otherMember.hasContentAccess) VerifiedBlueTick(size = 13.dp)
+                    }
                 }
             }
             IconButton(

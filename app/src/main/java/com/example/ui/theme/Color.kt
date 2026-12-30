@@ -29,6 +29,7 @@ val FlixoraSuccess = Color(0xFF34D399)
 val FlixoraWarning = Color(0xFFFBBF24)
 val FlixoraError = Color(0xFFFB7185)
 val FlixoraHeart = Color(0xFFF43F5E)
+val FlixoraVerifiedBlue = Color(0xFF1D9BF0)
 
 // Signature Brand Gradients
 val FlixoraBrandGradient = Brush.linearGradient(

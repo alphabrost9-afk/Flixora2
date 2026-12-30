@@ -80,6 +80,7 @@ import com.example.data.openExternalUrl
 import com.example.ui.components.DeveloperCredit
 import com.example.ui.components.FlixoraAvatar
 import com.example.ui.components.FlixoraGradientButton
+import com.example.ui.components.VerifiedBlueTick
 import com.example.ui.theme.FlixoraBg
 import com.example.ui.theme.FlixoraBorder
 import com.example.ui.theme.FlixoraCyan
@@ -93,6 +94,7 @@ import com.example.ui.theme.FlixoraSurfaceElevated
 import com.example.ui.theme.FlixoraTextMuted
 import com.example.ui.theme.FlixoraTextPrimary
 import com.example.ui.theme.FlixoraTextSecondary
+import com.example.ui.theme.FlixoraVerifiedBlue
 import com.example.viewmodel.FlixoraViewModel
 import kotlinx.coroutines.delay
 
@@ -186,18 +188,34 @@ fun ProfileScreen(
                 showRing = true
             )
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = profile.fullName,
-                style = MaterialTheme.typography.headlineMedium,
-                color = FlixoraTextPrimary,
-                textAlign = TextAlign.Center
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = profile.fullName,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = FlixoraTextPrimary,
+                    textAlign = TextAlign.Center
+                )
+                if (profile.hasContentAccess) {
+                    VerifiedBlueTick(size = 19.dp)
+                }
+            }
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = "@${profile.username}",
-                style = MaterialTheme.typography.titleSmall,
-                color = FlixoraCyanLight
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "@${profile.username}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = FlixoraCyanLight
+                )
+                if (profile.hasContentAccess) {
+                    VerifiedBlueTick(size = 15.dp)
+                }
+            }
             if (profile.role == "admin") {
                 Spacer(Modifier.height(6.dp))
                 Surface(
@@ -209,6 +227,20 @@ fun ProfileScreen(
                         text = "GROUP LEADER",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = FlixoraCyanLight,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+            } else if (profile.hasContentAccess) {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    color = FlixoraVerifiedBlue.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.border(1.dp, FlixoraVerifiedBlue, RoundedCornerShape(999.dp))
+                ) {
+                    Text(
+                        text = "VERIFIED EDITOR",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = FlixoraVerifiedBlue,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
@@ -332,8 +364,8 @@ fun ProfileScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Exclusive Admin Panel Entry — visible ONLY to verified hbpoint9@gmail.com
-                if (viewModel.isAdmin) {
+                // Studio Hub Entry — visible to owner (hbpoint9@gmail.com) or delegated verified editor
+                if (viewModel.isAdmin || profile.hasContentAccess) {
                     Surface(
                         color = FlixoraPurple.copy(alpha = 0.2f),
                         shape = RoundedCornerShape(16.dp),
@@ -356,7 +388,15 @@ fun ProfileScreen(
                             Icon(Icons.Rounded.AdminPanelSettings, null, tint = FlixoraCyanLight, modifier = Modifier.size(28.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Studio Hub", style = MaterialTheme.typography.titleMedium, color = FlixoraTextPrimary)
-                                Text("Manage content, episodes, members & social links", style = MaterialTheme.typography.bodySmall, color = FlixoraTextSecondary)
+                                Text(
+                                    text = if (viewModel.isAdmin) {
+                                        "Manage content, episodes, members, activity & social links"
+                                    } else {
+                                        "Editor Access: ${profile.permissionSummary}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = FlixoraTextSecondary
+                                )
                             }
                         }
                     }

@@ -74,6 +74,7 @@ import com.example.data.DownloadQualities
 import com.example.data.Episode
 import com.example.data.MediaContent
 import com.example.data.Season
+import com.example.data.UserProfile
 import com.example.data.resolveDownloadOptions
 import com.example.ui.components.EmptyCatalogView
 import com.example.ui.components.FlixoraGradientButton
@@ -100,6 +101,10 @@ data class ContentFormSeed(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminContentTab(
+    actorProfile: UserProfile,
+    canUpload: Boolean,
+    canEdit: Boolean,
+    canDelete: Boolean,
     contentList: List<MediaContent>,
     seasons: List<Season>,
     episodes: List<Episode>,
@@ -124,22 +129,28 @@ fun AdminContentTab(
                 style = MaterialTheme.typography.titleLarge,
                 color = FlixoraTextPrimary
             )
-            FlixoraGradientButton(
-                text = "+ Add Content",
-                icon = Icons.Rounded.Add,
-                onClick = { showAddMenu = true },
-                modifier = Modifier.height(44.dp),
-                testTag = "admin_add_content_button"
-            )
+            if (canUpload) {
+                FlixoraGradientButton(
+                    text = "+ Add Content",
+                    icon = Icons.Rounded.Add,
+                    onClick = { showAddMenu = true },
+                    modifier = Modifier.height(48.dp),
+                    testTag = "admin_add_content_button"
+                )
+            }
         }
 
         if (contentList.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyCatalogView(
                     title = "Catalog is empty",
-                    subtitle = "Tap + Add Content to publish your first Movie, Anime, or Web Series.",
-                    actionLabel = "+ Add Content",
-                    onActionClick = { showAddMenu = true }
+                    subtitle = if (canUpload) {
+                        "Tap + Add Content to publish your first Movie, Anime, or Web Series."
+                    } else {
+                        "No titles have been published yet."
+                    },
+                    actionLabel = if (canUpload) "+ Add Content" else null,
+                    onActionClick = if (canUpload) ({ showAddMenu = true }) else null
                 )
             }
         } else {
@@ -153,6 +164,9 @@ fun AdminContentTab(
                     AdminContentRow(
                         item = item,
                         episodeCount = epCount,
+                        canEdit = canEdit,
+                        canDelete = canDelete,
+                        canManageEpisodes = canUpload || canEdit || canDelete,
                         onEdit = {
                             formSeed = ContentFormSeed(
                                 existing = item,
@@ -206,6 +220,7 @@ fun AdminContentTab(
     formSeed?.let { seed ->
         ContentEditorBottomSheet(
             seed = seed,
+            actorProfile = actorProfile,
             viewModel = viewModel,
             onDismiss = { formSeed = null },
             onSavedSeriesOpenEpisodes = { savedContent ->
@@ -219,6 +234,10 @@ fun AdminContentTab(
     managingEpisodesFor?.let { seriesItem ->
         EpisodeManagerBottomSheet(
             content = seriesItem,
+            actorProfile = actorProfile,
+            canUpload = canUpload,
+            canEdit = canEdit,
+            canDelete = canDelete,
             allSeasons = seasons,
             allEpisodes = episodes,
             viewModel = viewModel,
@@ -240,7 +259,11 @@ fun AdminContentTab(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteContent(item.contentId)
+                    viewModel.deleteContent(
+                        contentId = item.contentId,
+                        targetTitle = item.title,
+                        actorProfile = actorProfile
+                    )
                     pendingDeleteContent = null
                 }) {
                     Text("Delete", color = FlixoraError)
@@ -277,6 +300,9 @@ private fun AdminMenuRow(icon: ImageVector, title: String, onClick: () -> Unit) 
 private fun AdminContentRow(
     item: MediaContent,
     episodeCount: Int,
+    canEdit: Boolean,
+    canDelete: Boolean,
+    canManageEpisodes: Boolean,
     onEdit: () -> Unit,
     onManageEpisodes: () -> Unit,
     onDelete: () -> Unit
@@ -311,14 +337,14 @@ private fun AdminContentRow(
             )
             if (item.type != ContentTypes.MOVIE) {
                 Text(
-                    text = "$episodeCount episode${if (episodeCount == 1) "" else "s"} — tap to manage",
+                    text = "$episodeCount episode${if (episodeCount == 1) "" else "s"}${if (canManageEpisodes) " — tap to manage" else ""}",
                     style = MaterialTheme.typography.labelSmall,
                     color = FlixoraTextSecondary,
                     modifier = Modifier
                         .padding(top = 4.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(FlixoraPurple.copy(alpha = 0.2f))
-                        .clickable(onClick = onManageEpisodes)
+                        .clickable(enabled = canManageEpisodes, onClick = onManageEpisodes)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             } else {
@@ -333,11 +359,15 @@ private fun AdminContentRow(
                 }
             }
         }
-        IconButton(onClick = onEdit) {
-            Icon(Icons.Rounded.Edit, contentDescription = "Edit content", tint = FlixoraCyanLight)
+        if (canEdit) {
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit content", tint = FlixoraCyanLight)
+            }
         }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Rounded.Delete, contentDescription = "Delete content", tint = FlixoraError)
+        if (canDelete) {
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.Delete, contentDescription = "Delete content", tint = FlixoraError)
+            }
         }
     }
 }
@@ -346,6 +376,7 @@ private fun AdminContentRow(
 @Composable
 private fun ContentEditorBottomSheet(
     seed: ContentFormSeed,
+    actorProfile: UserProfile,
     viewModel: FlixoraViewModel,
     onDismiss: () -> Unit,
     onSavedSeriesOpenEpisodes: (MediaContent) -> Unit
@@ -490,12 +521,20 @@ private fun ContentEditorBottomSheet(
                             downloadLinks = if (isMovie) downloadLinksMap.toMap() else emptyMap(),
                             featured = featured,
                             trending = trending,
-                            popular = popular
+                            popular = popular,
+                            actorProfile = actorProfile,
+                            previousContent = existing
                         ) { savedId ->
                             if (!isMovie) {
                                 val sNum = seasonNumber.toLongOrNull() ?: 1L
                                 if (existing == null) {
-                                    viewModel.addSeason(savedId, sNum, "Season $sNum")
+                                    viewModel.addSeason(
+                                        contentId = savedId,
+                                        seasonNumber = sNum,
+                                        seasonTitle = "Season $sNum",
+                                        parentTitle = title,
+                                        actorProfile = actorProfile
+                                    )
                                 }
                                 onSavedSeriesOpenEpisodes(
                                     MediaContent(
@@ -526,6 +565,10 @@ private fun ContentEditorBottomSheet(
 @Composable
 private fun EpisodeManagerBottomSheet(
     content: MediaContent,
+    actorProfile: UserProfile,
+    canUpload: Boolean,
+    canEdit: Boolean,
+    canDelete: Boolean,
     allSeasons: List<Season>,
     allEpisodes: List<Episode>,
     viewModel: FlixoraViewModel,
@@ -580,20 +623,28 @@ private fun EpisodeManagerBottomSheet(
                         Text("Season $sNum", style = MaterialTheme.typography.labelMedium, color = if (active) FlixoraCyanLight else FlixoraTextPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
                     }
                 }
-                item {
-                    Surface(
-                        color = FlixoraSurfaceElevated,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .border(1.dp, FlixoraPurple, RoundedCornerShape(10.dp))
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                val nextNum = (seriesSeasons.maxOfOrNull { it.seasonNumber } ?: 0L) + 1L
-                                viewModel.addSeason(content.contentId, nextNum, "Season $nextNum")
-                                selectedSeasonNum = nextNum
-                            }
-                    ) {
-                        Text("+ Season", style = MaterialTheme.typography.labelMedium, color = FlixoraCyanLight, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                if (canUpload) {
+                    item {
+                        Surface(
+                            color = FlixoraSurfaceElevated,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .border(1.dp, FlixoraPurple, RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val nextNum = (seriesSeasons.maxOfOrNull { it.seasonNumber } ?: 0L) + 1L
+                                    viewModel.addSeason(
+                                        contentId = content.contentId,
+                                        seasonNumber = nextNum,
+                                        seasonTitle = "Season $nextNum",
+                                        parentTitle = content.title,
+                                        actorProfile = actorProfile
+                                    )
+                                    selectedSeasonNum = nextNum
+                                }
+                        ) {
+                            Text("+ Season", style = MaterialTheme.typography.labelMedium, color = FlixoraCyanLight, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                        }
                     }
                 }
             }
@@ -621,7 +672,10 @@ private fun EpisodeManagerBottomSheet(
                             streamUrl = epStream,
                             downloadUrl = epDownload,
                             downloadLinks = epDownloadLinks,
-                            duration = epDur
+                            duration = epDur,
+                            parentTitle = content.title,
+                            actorProfile = actorProfile,
+                            previousEpisode = existingEp
                         ) {
                             selectedSeasonNum = sNum
                             showEpisodeForm = false
@@ -630,13 +684,15 @@ private fun EpisodeManagerBottomSheet(
                     }
                 )
             } else {
-                FlixoraGradientButton(
-                    text = "+ Add Episode to Season $selectedSeasonNum",
-                    icon = Icons.Rounded.Add,
-                    onClick = { editingEpisode = null; showEpisodeForm = true },
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                    testTag = "admin_add_episode_button"
-                )
+                if (canUpload) {
+                    FlixoraGradientButton(
+                        text = "+ Add Episode to Season $selectedSeasonNum",
+                        icon = Icons.Rounded.Add,
+                        onClick = { editingEpisode = null; showEpisodeForm = true },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        testTag = "admin_add_episode_button"
+                    )
+                }
 
                 val visibleEps = seriesEpisodes.filter { it.seasonNumber == selectedSeasonNum }
                 LazyColumn(
@@ -676,11 +732,23 @@ private fun EpisodeManagerBottomSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                IconButton(onClick = { editingEpisode = ep; showEpisodeForm = true }) {
-                                    Icon(Icons.Rounded.Edit, "Edit episode", tint = FlixoraCyanLight)
+                                if (canEdit) {
+                                    IconButton(onClick = { editingEpisode = ep; showEpisodeForm = true }) {
+                                        Icon(Icons.Rounded.Edit, "Edit episode", tint = FlixoraCyanLight)
+                                    }
                                 }
-                                IconButton(onClick = { viewModel.deleteEpisode(ep.episodeId) }) {
-                                    Icon(Icons.Rounded.Delete, "Delete episode", tint = FlixoraError)
+                                if (canDelete) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.deleteEpisode(
+                                                episodeId = ep.episodeId,
+                                                targetTitle = "${content.title} • S${ep.seasonNumber} E${ep.episodeNumber}: ${ep.episodeTitle}",
+                                                actorProfile = actorProfile
+                                            )
+                                        }
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, "Delete episode", tint = FlixoraError)
+                                    }
                                 }
                             }
                         }
